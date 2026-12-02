@@ -895,6 +895,18 @@
         updateMemberSelect();
         updateFilterPayer();
         updateFilterCategory();
+        // 重設類別選項但保留當前選擇
+        const prevCategory = document.getElementById('categorySelect').value;
+        setExpenseStage(currentExpenseStage);
+        if (prevCategory) {
+            const opts = document.getElementById('categorySelect').options;
+            for (let i = 0; i < opts.length; i++) {
+                if (opts[i].value === prevCategory) {
+                    document.getElementById('categorySelect').value = prevCategory;
+                    break;
+                }
+            }
+        }
         renderSplitArea();
         renderExpenseList();
     }
@@ -1482,6 +1494,11 @@
     }
 
     function openExchangeRateModal(mode) {
+        // 先收埋所有其他 modal
+        document.querySelectorAll('.modal-overlay').forEach(m => {
+            if (m.id !== 'exchangeRateModal') m.style.display = 'none';
+        });
+
         const currency = getSelectedCurrency();
         document.getElementById('baseCurrencyLabel').textContent = currency;
 
@@ -2013,6 +2030,7 @@
     // 初始化
     // =============================================
     document.getElementById('expenseDate').value = today;
+    setExpenseStage('當地消費');
     renderUI();
     toggleOtherPaymentInput();
 </script>
