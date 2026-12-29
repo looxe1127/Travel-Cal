@@ -20,6 +20,7 @@
         window.firebaseHelpers = { collection, doc, setDoc, getDoc, onSnapshot, deleteDoc, writeBatch, getDocs };
         window.db = db;
         window.firebaseReady = true;
+        window.dispatchEvent(new Event("firebase-ready"));
     </script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
     <style>
@@ -43,8 +44,8 @@
 
         .expense-item { background: #f9f9f9; padding: 14px; border-radius: 14px; margin: 12px 0; }
         .member-split-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-        .member-split-row span { min-width: 36px; font-weight: 600; font-size: 16px; }
-        .member-split-row input { width: 100px; padding: 8px; margin: 0; }
+        .member-split-row span { min-width: 48px; font-weight: 600; font-size: 15px; }
+        .member-split-row input { width: 120px; padding: 8px; margin: 0; }
         .split-mode-tabs { display: flex; gap: 8px; margin: 12px 0; }
         .split-mode-tabs button { flex: 1; background: #f0f0f0; color: #1a1a1a; min-height: 44px; }
         .split-mode-tabs button.active { background: #4a90d9; color: white; }
@@ -80,7 +81,6 @@
         .filter-bar select, .filter-bar input { flex: 1; min-width: 100%; }
         @media (min-width: 500px) { .filter-bar select, .filter-bar input { min-width: 100px; } }
 
-        /* === 階段區塊 + 日期收合 === */
         .stage-section { margin-bottom: 16px; }
         .stage-section-header { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding: 10px 14px; background: #f0f4ff; border-radius: 10px; margin: 10px 0; font-size: 15px; font-weight: 700; }
         .stage-section-header.pre { background: #fff3e0; color: #e65100; }
@@ -149,7 +149,8 @@
         .rate-mode-tabs button { flex: 1; background: #f0f0f0; color: #1a1a1a; min-height: 40px; font-size: 14px; }
         .rate-mode-tabs button.active { background: #0066cc; color: white; }
 
-        .estimated-tag { font-size: 11px; color: #ff9800; font-weight: 500; }
+        .sync-badge { font-size: 12px; color: #2e7d32; background: #e8f5e9; padding: 3px 10px; border-radius: 12px; }
+        .sync-badge.offline { color: #e65100; background: #fff3e0; }
     </style>
 </head>
 <body>
@@ -184,6 +185,7 @@
         </div>
         <div class="sub">
             <span id="tripDisplay" style="font-weight: 600; font-size: 15px; color: #333;">📌 旅程: default</span>
+            <span id="syncStatus" class="sync-badge offline">離線模式</span>
         </div>
         <button class="settings-btn" onclick="openSettingsModal()">⚙️ 更新設定</button>
     </div>
@@ -198,10 +200,9 @@
 
         <div class="form-grid">
             <div><label>💰 邊個俾？</label><select id="payerSelect"></select></div>
-            <div><label>💵 金額</label><input type="number" id="amountInput" placeholder="0.00" step="0.01" min="0" onchange="updateSplitPreview()" onkeyup="updateSplitPreview()"></div>
+            <div><label>💵 金額</label><input type="number" id="amountInput" placeholder="0.00" step="0.01" min="0" oninput="updateSplitPreview()"></div>
         </div>
 
-        <!-- 事前預訂貨幣選擇 -->
         <div class="form-grid" id="preTripCurrencyGrid" style="display: none; margin-top: 6px;">
             <div class="pre-trip-highlight" style="grid-column: span 2;">
                 <label style="font-weight: 600; color: #0d47a1;">💵 呢筆錢用咩貨幣入？</label>
@@ -212,7 +213,6 @@
             </div>
         </div>
 
-        <!-- 事前當地貨幣：實際港紙欄位 -->
         <div id="actualHkdGrid" style="display: none; margin-top: 6px;">
             <div class="actual-hkd-highlight">
                 <label style="font-weight: 600; color: #2e7d32;">💳 實際港紙 (選填)</label>
@@ -237,7 +237,7 @@
             <button id="customModeBtn" onclick="setSplitMode('custom')">✏️ 自訂金額</button>
         </div>
         <div id="splitArea"></div>
-        <div id="splitTotalHint"></div>
+        <div id="splitTotalHint" class="total-hint"></div>
         <button onclick="saveExpense()" id="saveExpenseBtn">➕ 新增消費</button>
         <button class="secondary cancel-edit-btn" id="cancelEditBtn" onclick="cancelEdit()" style="display: none;">取消編輯</button>
         <hr>
@@ -252,7 +252,7 @@
 
     <div class="card">
         <div class="btn-group">
-            <button onclick="generateFullReport()">📊 總結表</button>
+            <button onclick="openReportRangeModal()">📊 總結表</button>
             <button class="secondary" onclick="exportToExcel()">📥 Excel</button>
             <button class="secondary" onclick="resetExpenses()">🔄 重設</button>
         </div>
@@ -266,8 +266,7 @@
     </div>
 </div>
 
-<!-- ====== Modals ====== -->
-
+<!-- Modals -->
 <div class="modal-overlay" id="settingsModal">
     <div class="modal">
         <h3>⚙️ 更新設定</h3>
@@ -343,7 +342,7 @@
 <div class="modal-overlay" id="newTripModal">
     <div class="modal">
         <h3>➕ 新旅程</h3>
-        <label>代碼 (不能有空格)</label><input type="text" id="newTripCode" placeholder="tokyo2024">
+        <label>代碼 (不能有空格)</label><input type="text" id="newTripCode" placeholder="tokyo2026">
         <label>名稱 (選填)</label><input type="text" id="newTripName">
         <label>團友</label><input type="text" id="newTripMembers" value="A, B, C, D">
         <div class="form-grid">
@@ -373,152 +372,120 @@
 </div>
 
 <script>
-    // =============================================
-    // 全域變數
-    // =============================================
-    let db = null;
-    let currentTripId = 'default';
-    let members = ['A','B','C','D'];
+    let currentTripId = localStorage.getItem('lastTripId') || 'default';
+    let members = ['A', 'B', 'C', 'D'];
     let expenses = [];
+    let selectedEqualMembers = ['A', 'B', 'C', 'D'];
     let currentSplitMode = 'equal';
     let customAmounts = {};
     let editingExpenseId = null;
     let settledTransactions = {};
-    let homeDataCache = {};
+    let homeDataCache = JSON.parse(localStorage.getItem('homeDataCache') || '{}');
     let currentExpenseStage = '當地消費';
     let customCategories = [];
     let lastExchangeRate = null;
     let pendingReportType = 'total';
-    let pendingExpenseSplitData = null;
-    let reportIsOpen = false;
-    let currentRateMode = 'B'; // B = 1 當地 = ? HKD (直接乘)
+    let currentRateMode = 'B';
+    let unsubscribeTrip = null;
 
-    // 匯率 placeholder 參考值 (1 當地 = ? HKD)
-    const RATE_PLACEHOLDERS = {
-        'HKD': '',
-        'TWD': '0.238',
-        'JPY': '0.05',
-        'KRW': '0.0056',
-        'THB': '0.232'
-    };
-    // 匯率 placeholder 參考值 (1 HKD = ? 當地)
-    const RATE_PLACEHOLDERS_A = {
-        'HKD': '',
-        'TWD': '4.20',
-        'JPY': '20.0',
-        'KRW': '178',
-        'THB': '4.31'
-    };
-
-    let currentPage = localStorage.getItem('lastPage') || 'home';
-    const savedTripId = localStorage.getItem('lastTripId');
-    if (savedTripId) currentTripId = savedTripId;
-
-    const today = new Date().toISOString().split('T')[0];
-
+    const RATE_PLACEHOLDERS = { HKD: '', TWD: '0.238', JPY: '0.05', KRW: '0.0056', THB: '0.232' };
+    const RATE_PLACEHOLDERS_A = { HKD: '', TWD: '4.20', JPY: '20.0', KRW: '178', THB: '4.31' };
     const LOCAL_CATS = ['🍽️ 餐飲', '🚗 交通', '🎟️ 景點', '🛍️ 購物', '🏪 便利店', '📦 其他'];
     const PRE_CATS = ['✈️ 機票', '🏨 酒店', '🌐 網上Booking', '📦 事前其他'];
 
-    // =============================================
-    // LocalStorage helpers
-    // =============================================
-    const getTripList = () => JSON.parse(localStorage.getItem('tripList') || '[]');
-    const saveTripList = (l) => localStorage.setItem('tripList', JSON.stringify(l));
-    const saveLastTripId = (id) => localStorage.setItem('lastTripId', id);
+    const todayStr = () => new Date().toISOString().split('T')[0];
+    const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    // =============================================
-    // 頁面切換
-    // =============================================
+    const getTripList = () => JSON.parse(localStorage.getItem('tripList') || '[]');
+    const saveTripList = (l) => localStorage.setItem('tripList', JSON.stringify([...new Set(l)]));
+    const saveLastTripId = (id) => localStorage.setItem('lastTripId', id);
+    const saveHomeCache = () => localStorage.setItem('homeDataCache', JSON.stringify(homeDataCache));
+
+    const localTripKey = (id) => `tripData_${id}`;
+    const saveLocalTrip = (id, data) => localStorage.setItem(localTripKey(id), JSON.stringify(data));
+    const loadLocalTrip = (id) => JSON.parse(localStorage.getItem(localTripKey(id)) || 'null');
+
     function showHome() {
-        currentPage = 'home'; localStorage.setItem('lastPage', 'home');
+        localStorage.setItem('lastPage', 'home');
         document.getElementById('homePage').classList.remove('page-hidden');
         document.getElementById('calculatorPage').classList.add('page-hidden');
         renderTripList();
     }
+
     function showCalculator() {
-        currentPage = 'calculator'; localStorage.setItem('lastPage', 'calculator');
+        localStorage.setItem('lastPage', 'calculator');
         document.getElementById('homePage').classList.add('page-hidden');
         document.getElementById('calculatorPage').classList.remove('page-hidden');
-        document.getElementById('tripDisplay').innerHTML = `📌 旅程: ${currentTripId}`;
+        const name = homeDataCache[currentTripId]?.customName;
+        document.getElementById('tripDisplay').textContent = name ? `📌 ${name} (${currentTripId})` : `📌 旅程: ${currentTripId}`;
     }
+
     const goHome = showHome;
 
-    // =============================================
-    // 首頁旅程列表
-    // =============================================
     function renderTripList() {
         const container = document.getElementById('tripList');
-        const sortSelect = document.getElementById('sortSelect');
-        let list = getTripList();
+        const list = [...getTripList()];
         if (!list.length) {
             container.innerHTML = '<div class="empty-state">未有旅程<br><br>點擊「➕ 新旅程」或「🔍 載入」開始</div>';
             return;
         }
-
-        const sortBy = sortSelect ? sortSelect.value : 'tripDate-desc';
+        const sortBy = document.getElementById('sortSelect')?.value || 'tripDate-desc';
         list.sort((a, b) => {
             if (sortBy.startsWith('lastUpdated')) {
                 const ta = homeDataCache[a]?.lastUpdated || '';
                 const tb = homeDataCache[b]?.lastUpdated || '';
                 return sortBy.endsWith('asc') ? ta.localeCompare(tb) : tb.localeCompare(ta);
-            } else {
-                const da = homeDataCache[a]?.tripStartDate || '9999';
-                const db2 = homeDataCache[b]?.tripStartDate || '9999';
-                return sortBy.endsWith('asc') ? da.localeCompare(db2) : db2.localeCompare(da);
             }
+            const da = homeDataCache[a]?.tripStartDate || '9999';
+            const db2 = homeDataCache[b]?.tripStartDate || '9999';
+            return sortBy.endsWith('asc') ? da.localeCompare(db2) : db2.localeCompare(da);
         });
 
-        let html = '';
-        list.forEach(tripId => {
+        container.innerHTML = list.map(tripId => {
             const info = homeDataCache[tripId] || {};
-            let name = info.customName || tripId;
+            const name = info.customName || tripId;
             const dates = (info.tripStartDate && info.tripEndDate) ? `${info.tripStartDate} ~ ${info.tripEndDate}` : '未設定日期';
-            const ppl = (info.members && info.members.length) ? info.members.join('、') : '未設定';
+            const ppl = (info.members?.length) ? info.members.join('、') : '未設定';
             const cur = info.currency || 'HKD';
-
             let total = '';
             if (info.preTotal > 0) total += `💻 事前: HKD $${info.preTotal.toFixed(2)}<br>`;
             if (info.localTotal > 0) total += `📍 當地: ${cur} $${info.localTotal.toFixed(2)}<br>`;
             if (info.totalInHkd > 0) total += `🌍 Total: HKD $${info.totalInHkd.toFixed(2)}`;
-            if (total === '') total = '未有消費';
+            if (!total) total = '未有消費';
 
-            html += `<div class="trip-card" onclick="loadTripFromHome('${tripId}')">
+            return `<div class="trip-card" onclick="loadTripFromHome('${escapeHtml(tripId)}')">
                 <div class="trip-card-header">
                     <div>
                         <div class="trip-card-name">${escapeHtml(name)}</div>
                         <div class="trip-card-code">${escapeHtml(tripId)}</div>
                     </div>
-                    <button class="trip-card-delete" onclick="event.stopPropagation(); removeTripFromList('${tripId}')">移除</button>
+                    <button class="trip-card-delete" onclick="event.stopPropagation(); removeTripFromList('${escapeHtml(tripId)}')">移除</button>
                 </div>
-                <div class="trip-card-info">📅 ${dates}<br>👥 ${escapeHtml(ppl)}<br><div style="margin-top:6px; border-top:1px dashed #ddd; padding-top:6px; font-size:12px;">${total}</div></div>
+                <div class="trip-card-info">📅 ${escapeHtml(dates)}<br>👥 ${escapeHtml(ppl)}<br><div style="margin-top:6px; border-top:1px dashed #ddd; padding-top:6px; font-size:12px;">${total}</div></div>
             </div>`;
-        });
-        container.innerHTML = html;
+        }).join('');
     }
 
     function removeTripFromList(id) {
-        if (!confirm('確定移除？')) return;
+        if (!confirm('確定從列表移除？（雲端資料唔會刪）')) return;
         saveTripList(getTripList().filter(t => t !== id));
         delete homeDataCache[id];
+        saveHomeCache();
         renderTripList();
     }
 
     function loadTripFromHome(id) {
         currentTripId = id;
         saveLastTripId(id);
-        document.getElementById('tripDisplay').innerHTML = `📌 旅程: ${id}`;
         showCalculator();
         initSync();
     }
 
-    // =============================================
-    // 新旅程 / 載入旅程 Modal
-    // =============================================
     function openNewTripModal() {
         document.getElementById('newTripCode').value = '';
         document.getElementById('newTripName').value = '';
-        document.getElementById('newTripStart').value = today;
-        document.getElementById('newTripEnd').value = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        document.getElementById('newTripStart').value = todayStr();
+        document.getElementById('newTripEnd').value = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
         document.getElementById('newTripCurrency').value = 'HKD';
         document.getElementById('newTripModal').style.display = 'flex';
     }
@@ -528,23 +495,73 @@
         document.getElementById('loadTripModal').style.display = 'flex';
     }
 
-    // =============================================
-    // 設定 Modal
-    // =============================================
+    async function createNewTrip() {
+        const code = document.getElementById('newTripCode').value.trim();
+        if (!code || /\s/.test(code)) return alert('請輸入冇空格嘅旅程代碼');
+        const name = document.getElementById('newTripName').value.trim() || code;
+        const mems = document.getElementById('newTripMembers').value.split(',').map(s => s.trim()).filter(Boolean);
+        const start = document.getElementById('newTripStart').value || todayStr();
+        const end = document.getElementById('newTripEnd').value || start;
+        const currency = document.getElementById('newTripCurrency').value || 'HKD';
+
+        const tripData = {
+            customName: name,
+            members: mems.length ? mems : ['A', 'B', 'C', 'D'],
+            tripStartDate: start,
+            tripEndDate: end,
+            currency,
+            expenses: [],
+            customCategories: [],
+            settledTransactions: {},
+            lastUpdated: new Date().toISOString()
+        };
+
+        currentTripId = code;
+        saveLastTripId(code);
+        saveTripList([...getTripList(), code]);
+        saveLocalTrip(code, tripData);
+        updateHomeCacheFromTripData(code, tripData);
+        document.getElementById('newTripModal').style.display = 'none';
+        showCalculator();
+        await pushTripToCloud(code, tripData);
+        initSync();
+    }
+
+    async function loadOldTrip() {
+        const code = document.getElementById('loadTripCode').value.trim();
+        if (!code) return alert('請輸入代碼');
+        document.getElementById('loadTripModal').style.display = 'none';
+
+        if (window.db && window.firebaseHelpers) {
+            const { doc, getDoc } = window.firebaseHelpers;
+            try {
+                const snap = await getDoc(doc(window.db, 'trips', code));
+                if (snap.exists()) {
+                    const data = snap.data();
+                    saveLocalTrip(code, data);
+                    updateHomeCacheFromTripData(code, data);
+                }
+            } catch (e) { console.warn(e); }
+        }
+        if (!loadLocalTrip(code) && !homeDataCache[code]) {
+            return alert('搵唔到呢個旅程代碼');
+        }
+        saveTripList([...getTripList(), code]);
+        loadTripFromHome(code);
+    }
+
     function openSettingsModal() {
         const cache = homeDataCache[currentTripId] || {};
         document.getElementById('settingTripName').value = cache.customName || '';
         document.getElementById('settingMemberInput').value = members.join(', ');
-        document.getElementById('settingTripStartDate').value = cache.tripStartDate || today;
-        document.getElementById('settingTripEndDate').value = cache.tripEndDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        document.getElementById('settingTripStartDate').value = cache.tripStartDate || todayStr();
+        document.getElementById('settingTripEndDate').value = cache.tripEndDate || todayStr();
         setSettingCurrency(cache.currency || 'HKD');
         renderCustomCategoryList();
         document.getElementById('settingsModal').style.display = 'flex';
     }
 
-    function closeSettingsModal() {
-        document.getElementById('settingsModal').style.display = 'none';
-    }
+    function closeSettingsModal() { document.getElementById('settingsModal').style.display = 'none'; }
 
     function toggleSettingCustomCurrency() {
         document.getElementById('settingCustomCurrencyContainer').style.display =
@@ -553,7 +570,7 @@
 
     function setSettingCurrency(c) {
         const sel = document.getElementById('settingCurrencySelect');
-        if (['HKD','TWD','JPY','KRW','THB'].includes(c)) {
+        if (['HKD', 'TWD', 'JPY', 'KRW', 'THB'].includes(c)) {
             sel.value = c;
             document.getElementById('settingCustomCurrencyInput').value = '';
         } else {
@@ -564,31 +581,9 @@
     }
 
     function getSettingCurrency() {
-        const sel = document.getElementById('settingCurrencySelect');
-        return sel.value === 'CUSTOM'
-            ? (document.getElementById('settingCustomCurrencyInput').value.trim().toUpperCase() || 'CUSTOM')
-            : sel.value;
-    }
-
-    function getSelectedCurrency() {
-        return homeDataCache[currentTripId]?.currency || 'HKD';
-    }
-
-    // =============================================
-    // 自訂類別
-    // =============================================
-    function renderCustomCategoryList() {
-        const c = document.getElementById('customCategoryList');
-        if (!customCategories.length) {
-            c.innerHTML = '<span style="color:#999;">未有自訂類別</span>';
-            return;
-        }
-        c.innerHTML = customCategories.map((catObj, idx) =>
-            `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #eee; padding:4px 0;">
-                <span>${escapeHtml(catObj.name)} (${catObj.type === 'local' ? '當地' : '事前'})</span>
-                <button onclick="removeCustomCategory(${idx})" style="background:none; color:#c62828; border:none; padding:0; font-size:14px; cursor:pointer;">❌</button>
-            </div>`
-        ).join('');
+        const sel = document.getElementById('settingCurrencySelect').value;
+        if (sel === 'CUSTOM') return (document.getElementById('settingCustomCurrencyInput').value.trim() || 'HKD').toUpperCase();
+        return sel;
     }
 
     function openCustomCategoryModal() {
@@ -600,369 +595,335 @@
         const name = document.getElementById('newCategoryName').value.trim();
         const type = document.getElementById('newCategoryType').value;
         if (!name) return;
-        if (LOCAL_CATS.includes(name) || PRE_CATS.includes(name) || customCategories.some(c => c.name === name)) {
-            alert('已存在');
-            return;
-        }
-        customCategories.push({ name, type });
+        customCategories.push({ name: `🏷️ ${name}`, type });
         renderCustomCategoryList();
+        populateCategorySelect();
         document.getElementById('customCategoryModal').style.display = 'none';
     }
 
     function removeCustomCategory(idx) {
         customCategories.splice(idx, 1);
         renderCustomCategoryList();
+        populateCategorySelect();
+    }
+
+    function renderCustomCategoryList() {
+        const el = document.getElementById('customCategoryList');
+        if (!customCategories.length) { el.innerHTML = '未有自訂類別'; return; }
+        el.innerHTML = customCategories.map((c, i) =>
+            `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;">
+                <span>${escapeHtml(c.name)} (${c.type === 'pre' ? '事前' : '當地'})</span>
+                <button type="button" class="delete-btn" onclick="removeCustomCategory(${i})">刪</button>
+            </div>`
+        ).join('');
     }
 
     async function saveSettingsFromModal() {
-        const newName = document.getElementById('settingTripName').value.trim();
-        const newMembers = document.getElementById('settingMemberInput').value.split(',').map(s => s.trim()).filter(s => s);
-        if (!newMembers.length) { alert('請輸入至少一位團友'); return; }
+        const newMembers = document.getElementById('settingMemberInput').value.split(',').map(s => s.trim()).filter(Boolean);
+        if (!newMembers.length) return alert('最少要有一個團友');
         members = newMembers;
-        const start = document.getElementById('settingTripStartDate').value;
-        const end = document.getElementById('settingTripEndDate').value;
-        const cur = getSettingCurrency();
+        selectedEqualMembers = selectedEqualMembers.filter(m => members.includes(m));
+        if (!selectedEqualMembers.length) selectedEqualMembers = [...members];
 
-        if (db) {
-            const h = window.firebaseHelpers;
-            try {
-                await h.setDoc(h.doc(db, 'trips', currentTripId, 'settings', 'config'),
-                    { members, tripStartDate: start, tripEndDate: end, currency: cur, customCategories },
-                    { merge: true });
-                await h.setDoc(h.doc(db, 'trips', currentTripId, 'info', 'data'),
-                    { customName: newName, lastUpdated: new Date().toISOString() },
-                    { merge: true });
-
-                if (!homeDataCache[currentTripId]) homeDataCache[currentTripId] = {};
-                homeDataCache[currentTripId].customName = newName;
-                homeDataCache[currentTripId].members = members;
-                homeDataCache[currentTripId].tripStartDate = start;
-                homeDataCache[currentTripId].tripEndDate = end;
-                homeDataCache[currentTripId].currency = cur;
-
-                closeSettingsModal();
-                renderUI();
-                alert('✅ 設定已儲存');
-            } catch (e) {
-                console.error(e);
-                alert('❌ 儲存失敗');
-            }
-        }
+        const data = buildCurrentTripPayload({
+            customName: document.getElementById('settingTripName').value.trim() || currentTripId,
+            tripStartDate: document.getElementById('settingTripStartDate').value,
+            tripEndDate: document.getElementById('settingTripEndDate').value,
+            currency: getSettingCurrency()
+        });
+        saveLocalTrip(currentTripId, data);
+        updateHomeCacheFromTripData(currentTripId, data);
+        closeSettingsModal();
+        refreshFormControls();
+        renderExpenseList();
+        await pushTripToCloud(currentTripId, data);
     }
 
-    // =============================================
-    // 建立 / 載入旅程
-    // =============================================
-    async function createNewTrip() {
-        let code = document.getElementById('newTripCode').value.trim();
-        if (!code) { alert('請輸入旅程代碼'); return; }
-        if (code.includes(' ')) { alert('❌ 代碼不能有空格！'); return; }
-
-        const name = document.getElementById('newTripName').value.trim();
-        const start = document.getElementById('newTripStart').value;
-        const end = document.getElementById('newTripEnd').value;
-        const cur = document.getElementById('newTripCurrency').value;
-        const newMembers = document.getElementById('newTripMembers').value.split(',').map(s => s.trim()).filter(s => s);
-        if (!newMembers.length) { alert('請輸入至少一位團友'); return; }
-
-        let list = getTripList();
-        if (!list.includes(code)) {
-            list.push(code);
-            saveTripList(list);
-        }
-
-        if (db) {
-            const h = window.firebaseHelpers;
-            try {
-                const configSnap = await h.getDoc(h.doc(db, 'trips', code, 'settings', 'config'));
-                if (configSnap.exists()) {
-                    alert('✅ 呢個代碼已經存在，幫你直接載入！');
-                } else {
-                    await h.setDoc(h.doc(db, 'trips', code, 'settings', 'config'), {
-                        members: newMembers, tripStartDate: start, tripEndDate: end,
-                        currency: cur, customCategories: []
-                    });
-                    await h.setDoc(h.doc(db, 'trips', code, 'info', 'data'), {
-                        customName: name, lastUpdated: new Date().toISOString(),
-                        createdAt: new Date().toISOString()
-                    }, { merge: true });
-                }
-            } catch (e) {
-                console.error(e);
-            }
-        }
-
-        if (!homeDataCache[code]) homeDataCache[code] = {};
-        homeDataCache[code].customName = name;
-        homeDataCache[code].members = newMembers;
-        homeDataCache[code].tripStartDate = start;
-        homeDataCache[code].tripEndDate = end;
-        homeDataCache[code].currency = cur;
-
-        document.getElementById('newTripModal').style.display = 'none';
-        setupHomeListeners();
-        renderTripList();
-        loadTripFromHome(code);
+    function buildCurrentTripPayload(overrides = {}) {
+        const prev = homeDataCache[currentTripId] || {};
+        return {
+            customName: overrides.customName ?? prev.customName ?? currentTripId,
+            members,
+            tripStartDate: overrides.tripStartDate ?? prev.tripStartDate ?? todayStr(),
+            tripEndDate: overrides.tripEndDate ?? prev.tripEndDate ?? todayStr(),
+            currency: overrides.currency ?? prev.currency ?? 'HKD',
+            expenses,
+            customCategories,
+            settledTransactions,
+            lastUpdated: new Date().toISOString()
+        };
     }
 
-    async function loadOldTrip() {
-        const code = document.getElementById('loadTripCode').value.trim();
-        if (!code) { alert('請輸入代碼'); return; }
-        let list = getTripList();
-        if (!list.includes(code)) {
-            list.push(code);
-            saveTripList(list);
-            setupHomeListeners();
-        }
-        document.getElementById('loadTripModal').style.display = 'none';
-        loadTripFromHome(code);
-    }
-
-    // =============================================
-    // Firebase 初始化 + 監聽
-    // =============================================
-    const checkFirebase = setInterval(() => {
-        if (window.firebaseReady && window.db) {
-            db = window.db;
-            clearInterval(checkFirebase);
-            setupHomeListeners();
-            if (currentPage === 'home') {
-                showHome();
+    function updateHomeCacheFromTripData(id, data) {
+        const exps = data.expenses || [];
+        const cur = data.currency || 'HKD';
+        let preTotal = 0, localTotal = 0, totalInHkd = 0;
+        exps.forEach(e => {
+            const amt = Number(e.amount) || 0;
+            if (e.stage === '事前預訂') {
+                const hkd = e.currencyType === 'hkd' ? amt : (Number(e.actualHkd) || amt);
+                preTotal += hkd;
+                totalInHkd += hkd;
             } else {
-                showCalculator();
-                initSync();
-            }
-        }
-    }, 100);
-
-    function setupHomeListeners() {
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        const list = getTripList();
-        list.forEach(tripId => {
-            h.onSnapshot(h.doc(db, 'trips', tripId, 'settings', 'config'), (snap) => {
-                if (snap.exists()) {
-                    const data = snap.data();
-                    if (!homeDataCache[tripId]) homeDataCache[tripId] = {};
-                    homeDataCache[tripId].members = data.members || ['A','B','C','D'];
-                    homeDataCache[tripId].tripStartDate = data.tripStartDate || '';
-                    homeDataCache[tripId].tripEndDate = data.tripEndDate || '';
-                    homeDataCache[tripId].currency = data.currency || 'HKD';
-                    if (currentPage === 'home') renderTripList();
-                }
-            });
-            h.onSnapshot(h.doc(db, 'trips', tripId, 'info', 'data'), (snap) => {
-                if (snap.exists()) {
-                    const data = snap.data();
-                    if (!homeDataCache[tripId]) homeDataCache[tripId] = {};
-                    homeDataCache[tripId].customName = data.customName || '';
-                    homeDataCache[tripId].preTotal = data.preTotal || 0;
-                    homeDataCache[tripId].localTotal = data.localTotal || 0;
-                    homeDataCache[tripId].totalInHkd = data.totalInHkd || 0;
-                    homeDataCache[tripId].lastUpdated = data.lastUpdated || '';
-                    if (currentPage === 'home') renderTripList();
-                }
-            });
-        });
-    }
-
-    let unsubscribeExpenses, unsubscribeSettings, unsubscribeSettled;
-
-    function initSync() {
-        if (!db) return;
-        if (unsubscribeExpenses) unsubscribeExpenses();
-        if (unsubscribeSettings) unsubscribeSettings();
-        if (unsubscribeSettled) unsubscribeSettled();
-        const h = window.firebaseHelpers;
-
-        unsubscribeExpenses = h.onSnapshot(h.collection(db, 'trips', currentTripId, 'expenses'), (snap) => {
-            expenses = [];
-            snap.forEach(d => expenses.push({ ...d.data(), id: d.id }));
-            updateFilterDate();
-            renderExpenseList();
-            // 靜默更新總結表，但唔好喺 modal 開住時覆蓋
-            if (reportIsOpen && !isAnyModalOpen()) {
-                _generateFullReport(pendingReportType, lastExchangeRate);
-            }
-            updateTripInfo();
-        });
-
-        unsubscribeSettings = h.onSnapshot(h.doc(db, 'trips', currentTripId, 'settings', 'config'), (snap) => {
-            if (snap.exists()) {
-                const d = snap.data();
-                members = d.members || ['A','B','C','D'];
-                customCategories = d.customCategories || [];
-                lastExchangeRate = d.lastExchangeRate || null;
-                if (d.currency) {
-                    setSettingCurrency(d.currency);
-                    if (!homeDataCache[currentTripId]) homeDataCache[currentTripId] = {};
-                    homeDataCache[currentTripId].currency = d.currency;
-                }
-                renderUI();
-            } else {
-                saveSettings();
+                localTotal += amt;
+                totalInHkd += cur === 'HKD' ? amt : (lastExchangeRate ? convertToHkd(amt, lastExchangeRate) : amt);
             }
         });
-
-        unsubscribeSettled = h.onSnapshot(h.doc(db, 'trips', currentTripId, 'settings', 'settled'), (snap) => {
-            settledTransactions = snap.exists() ? snap.data().transactions || {} : {};
-            if (reportIsOpen && !isAnyModalOpen()) {
-                _generateFullReport(pendingReportType, lastExchangeRate);
-            }
-        });
+        homeDataCache[id] = {
+            customName: data.customName || id,
+            members: data.members || ['A', 'B', 'C', 'D'],
+            tripStartDate: data.tripStartDate || '',
+            tripEndDate: data.tripEndDate || '',
+            currency: cur,
+            preTotal,
+            localTotal,
+            totalInHkd,
+            lastUpdated: data.lastUpdated || new Date().toISOString()
+        };
+        saveHomeCache();
     }
 
-    // =============================================
-    // Firestore 寫入
-    // =============================================
-    async function updateTripInfo() {
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        let preTotal = 0, localTotal = 0;
-        expenses.forEach(e => {
-            if (e.stage === '事前預訂') preTotal += e.amount;
-            else localTotal += e.amount;
-        });
-        let totalInHkd = preTotal;
-        if (lastExchangeRate) totalInHkd += (localTotal * lastExchangeRate);
-        try {
-            await h.setDoc(h.doc(db, 'trips', currentTripId, 'info', 'data'), {
-                preTotal, localTotal,
-                totalInHkd: lastExchangeRate ? totalInHkd : null,
-                currency: getSelectedCurrency(),
-                lastUpdated: new Date().toISOString()
-            }, { merge: true });
-        } catch (e) {
-            console.error('updateTripInfo error:', e);
-        }
+    function setExpenseStage(stage) {
+        currentExpenseStage = stage;
+        const isPre = stage === '事前預訂';
+        document.getElementById('stageLocalBtn').classList.toggle('active', !isPre);
+        document.getElementById('stagePreBtn').classList.toggle('active', isPre);
+        document.getElementById('preTripCurrencyGrid').style.display = isPre ? 'grid' : 'none';
+        toggleActualHkdInput();
+        populateCategorySelect();
     }
 
-    async function saveExpenseToFirestore(ed) {
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        const id = ed.id || Date.now() + '-' + Math.random().toString(36);
-        try {
-            await h.setDoc(h.doc(db, 'trips', currentTripId, 'expenses', id), { ...ed, id });
-            await h.setDoc(h.doc(db, 'trips', currentTripId, 'settings', 'settled'), { transactions: {} });
-            updateTripInfo();
-        } catch (e) {
-            console.error(e);
-            alert('❌ 儲存失敗');
-        }
+    function toggleActualHkdInput() {
+        const isPre = currentExpenseStage === '事前預訂';
+        const type = document.getElementById('preTripCurrencyType').value;
+        document.getElementById('actualHkdGrid').style.display = (isPre && type === 'local') ? 'block' : 'none';
     }
 
-    async function deleteExpenseFromFirestore(id) {
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        try {
-            await h.deleteDoc(h.doc(db, 'trips', currentTripId, 'expenses', id));
-            updateTripInfo();
-        } catch (e) {
-            console.error(e);
-        }
+    function toggleOtherPaymentInput() {
+        const v = document.getElementById('paymentMethodSelect').value;
+        document.getElementById('otherPaymentContainer').style.display = v === '其他' ? 'block' : 'none';
     }
 
-    async function saveSettings() {
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        try {
-            await h.setDoc(h.doc(db, 'trips', currentTripId, 'settings', 'config'),
-                { members, currency: getSelectedCurrency(), customCategories },
-                { merge: true });
-            updateTripInfo();
-        } catch (e) {
-            console.error(e);
-        }
+    function populateCategorySelect() {
+        const sel = document.getElementById('categorySelect');
+        const base = currentExpenseStage === '事前預訂' ? PRE_CATS : LOCAL_CATS;
+        const extra = customCategories.filter(c => (currentExpenseStage === '事前預訂' ? c.type === 'pre' : c.type === 'local')).map(c => c.name);
+        const all = [...base, ...extra];
+        const prev = sel.value;
+        sel.innerHTML = all.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        if (all.includes(prev)) sel.value = prev;
     }
 
-    async function markTransactionSettled(from, to) {
-        if (!confirm(`確定 ${from} 已經俾咗 ${to} 嗎？`)) return;
-        settledTransactions[`${from}|${to}`] = true;
-        if (!db) return;
-        const h = window.firebaseHelpers;
-        try {
-            await h.setDoc(h.doc(db, 'trips', currentTripId, 'settings', 'settled'),
-                { transactions: settledTransactions });
-        } catch (e) {
-            console.error(e);
-        }
+    function refreshFormControls() {
+        const payerSel = document.getElementById('payerSelect');
+        const prevPayer = payerSel.value;
+        payerSel.innerHTML = members.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+        if (members.includes(prevPayer)) payerSel.value = prevPayer;
+
+        populateCategorySelect();
+        renderSplitArea();
+        populateFilters();
     }
 
-    // =============================================
-    // UI 渲染
-    // =============================================
-    function renderUI() {
-        updateMemberSelect();
-        updateFilterPayer();
-        updateFilterCategory();
-        // 重設類別選項但保留當前選擇
-        const prevCategory = document.getElementById('categorySelect').value;
-        setExpenseStage(currentExpenseStage);
-        if (prevCategory) {
-            const opts = document.getElementById('categorySelect').options;
-            for (let i = 0; i < opts.length; i++) {
-                if (opts[i].value === prevCategory) {
-                    document.getElementById('categorySelect').value = prevCategory;
-                    break;
-                }
-            }
+    function setSplitMode(mode) {
+        currentSplitMode = mode;
+        document.getElementById('equalModeBtn').classList.toggle('active', mode === 'equal');
+        document.getElementById('customModeBtn').classList.toggle('active', mode === 'custom');
+        renderSplitArea();
+    }
+
+    function toggleEqualMember(m) {
+        if (selectedEqualMembers.includes(m)) {
+            if (selectedEqualMembers.length > 1) selectedEqualMembers = selectedEqualMembers.filter(x => x !== m);
+        } else {
+            selectedEqualMembers.push(m);
         }
         renderSplitArea();
+    }
+
+    function toggleSelectAllMembers() {
+        selectedEqualMembers = selectedEqualMembers.length === members.length ? [members[0]] : [...members];
+        renderSplitArea();
+    }
+
+    function renderSplitArea() {
+        const area = document.getElementById('splitArea');
+        if (currentSplitMode === 'equal') {
+            area.innerHTML = `
+                <div class="select-all-btn" onclick="toggleSelectAllMembers()">${selectedEqualMembers.length === members.length ? '取消全選' : '全選團友'}</div>
+                <div class="member-tag-container">
+                    ${members.map(m => `<div class="member-tag ${selectedEqualMembers.includes(m) ? 'selected' : ''}" onclick="toggleEqualMember('${escapeHtml(m)}')">${escapeHtml(m)}</div>`).join('')}
+                </div>`;
+        } else {
+            area.innerHTML = members.map(m => `
+                <div class="member-split-row">
+                    <span>${escapeHtml(m)}</span>
+                    <input type="number" step="0.01" min="0" data-member="${escapeHtml(m)}" value="${Number(customAmounts[m] || 0)}" oninput="syncCustomAmounts()">
+                </div>`).join('');
+        }
+        updateSplitPreview();
+    }
+
+    function syncCustomAmounts() {
+        customAmounts = {};
+        document.querySelectorAll('#splitArea input[data-member]').forEach(inp => {
+            customAmounts[inp.dataset.member] = parseFloat(inp.value) || 0;
+        });
+        updateSplitPreview();
+    }
+
+    function updateSplitPreview() {
+        const amt = parseFloat(document.getElementById('amountInput').value) || 0;
+        const hint = document.getElementById('splitTotalHint');
+        if (currentSplitMode === 'equal') {
+            const each = selectedEqualMembers.length ? amt / selectedEqualMembers.length : 0;
+            hint.textContent = `每人約 $${each.toFixed(2)}（共 ${selectedEqualMembers.length} 人）`;
+        } else {
+            const sum = members.reduce((acc, m) => acc + (parseFloat(customAmounts[m]) || 0), 0);
+            const diff = amt - sum;
+            hint.textContent = `已填 $${sum.toFixed(2)} / 總額 $${amt.toFixed(2)} ${Math.abs(diff) < 0.01 ? '✅' : `(差 $${diff.toFixed(2)})`}`;
+        }
+    }
+
+    function computeSplits(amount) {
+        const splits = {};
+        if (currentSplitMode === 'equal') {
+            const each = amount / selectedEqualMembers.length;
+            selectedEqualMembers.forEach(m => splits[m] = each);
+        } else {
+            members.forEach(m => splits[m] = parseFloat(customAmounts[m]) || 0);
+        }
+        return splits;
+    }
+
+    async function saveExpense() {
+        const payer = document.getElementById('payerSelect').value;
+        const amount = parseFloat(document.getElementById('amountInput').value);
+        if (!payer || isNaN(amount) || amount <= 0) return alert('請輸入有效金額');
+
+        const splits = computeSplits(amount);
+        if (currentSplitMode === 'custom') {
+            const sum = Object.values(splits).reduce((a, b) => a + b, 0);
+            if (Math.abs(sum - amount) > 0.05) return alert('自訂分賬總和同金額唔夾');
+        }
+
+        const payMethodRaw = document.getElementById('paymentMethodSelect').value;
+        const paymentMethod = payMethodRaw === '其他' ? (document.getElementById('otherPaymentInput').value.trim() || '其他') : payMethodRaw;
+        const currencyType = currentExpenseStage === '事前預訂' ? document.getElementById('preTripCurrencyType').value : 'local';
+        const actualHkdRaw = parseFloat(document.getElementById('actualHkdInput').value);
+
+        const item = {
+            id: editingExpenseId || ('exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+            stage: currentExpenseStage,
+            payer,
+            amount,
+            currencyType,
+            actualHkd: (currentExpenseStage === '事前預訂' && currencyType === 'local' && !isNaN(actualHkdRaw) && actualHkdRaw > 0) ? actualHkdRaw : null,
+            date: document.getElementById('expenseDate').value || todayStr(),
+            category: document.getElementById('categorySelect').value,
+            paymentMethod,
+            desc: document.getElementById('descInput').value.trim() || '消費',
+            splitMode: currentSplitMode,
+            splits
+        };
+
+        if (editingExpenseId) {
+            expenses = expenses.map(e => e.id === editingExpenseId ? item : e);
+        } else {
+            expenses.unshift(item);
+        }
+
+        cancelEdit();
+        const data = buildCurrentTripPayload();
+        saveLocalTrip(currentTripId, data);
+        updateHomeCacheFromTripData(currentTripId, data);
+        populateFilters();
         renderExpenseList();
+        await pushTripToCloud(currentTripId, data);
     }
 
-    function updateMemberSelect() {
-        const s = document.getElementById('payerSelect');
-        const current = s.value;
-        s.innerHTML = '';
-        members.forEach(m => {
-            const o = document.createElement('option');
-            o.value = m;
-            o.textContent = m;
-            s.appendChild(o);
-        });
-        if (current && members.includes(current)) s.value = current;
+    function editExpense(id) {
+        const exp = expenses.find(e => e.id === id);
+        if (!exp) return;
+        editingExpenseId = id;
+        setExpenseStage(exp.stage || '當地消費');
+        document.getElementById('payerSelect').value = exp.payer;
+        document.getElementById('amountInput').value = exp.amount;
+        document.getElementById('preTripCurrencyType').value = exp.currencyType || 'local';
+        toggleActualHkdInput();
+        document.getElementById('actualHkdInput').value = exp.actualHkd || '';
+        document.getElementById('expenseDate').value = exp.date || todayStr();
+        populateCategorySelect();
+        document.getElementById('categorySelect').value = exp.category;
+
+        if (['現金', '信用卡'].includes(exp.paymentMethod)) {
+            document.getElementById('paymentMethodSelect').value = exp.paymentMethod;
+            document.getElementById('otherPaymentContainer').style.display = 'none';
+        } else {
+            document.getElementById('paymentMethodSelect').value = '其他';
+            document.getElementById('otherPaymentContainer').style.display = 'block';
+            document.getElementById('otherPaymentInput').value = exp.paymentMethod || '';
+        }
+        document.getElementById('descInput').value = exp.desc || '';
+
+        currentSplitMode = exp.splitMode || 'equal';
+        document.getElementById('equalModeBtn').classList.toggle('active', currentSplitMode === 'equal');
+        document.getElementById('customModeBtn').classList.toggle('active', currentSplitMode === 'custom');
+        if (currentSplitMode === 'equal') {
+            selectedEqualMembers = Object.keys(exp.splits || {});
+        } else {
+            customAmounts = { ...(exp.splits || {}) };
+        }
+        renderSplitArea();
+
+        document.getElementById('formTitle').textContent = '✏️ 編輯消費';
+        document.getElementById('saveExpenseBtn').textContent = '💾 儲存修改';
+        document.getElementById('cancelEditBtn').style.display = 'block';
+        document.getElementById('expenseFormCard').classList.add('editing-mode');
+        document.getElementById('expenseFormCard').scrollIntoView({ behavior: 'smooth' });
     }
 
-    function updateFilterPayer() {
-        const s = document.getElementById('filterPayer');
-        const current = s.value;
-        s.innerHTML = '<option value="全部">全部人</option>';
-        members.forEach(m => {
-            const o = document.createElement('option');
-            o.value = m;
-            o.textContent = m;
-            s.appendChild(o);
-        });
-        s.value = current || '全部';
+    function cancelEdit() {
+        editingExpenseId = null;
+        document.getElementById('amountInput').value = '';
+        document.getElementById('actualHkdInput').value = '';
+        document.getElementById('descInput').value = '';
+        document.getElementById('otherPaymentInput').value = '';
+        customAmounts = {};
+        selectedEqualMembers = [...members];
+        renderSplitArea();
+        document.getElementById('formTitle').textContent = '➕ 新增消費';
+        document.getElementById('saveExpenseBtn').textContent = '➕ 新增消費';
+        document.getElementById('cancelEditBtn').style.display = 'none';
+        document.getElementById('expenseFormCard').classList.remove('editing-mode');
     }
 
-    function updateFilterCategory() {
-        const s = document.getElementById('filterCategory');
-        const current = s.value;
-        const cats = [...new Set(expenses.map(e => e.category))];
-        s.innerHTML = '<option value="全部">全部類別</option>';
-        cats.forEach(c => {
-            const o = document.createElement('option');
-            o.value = c;
-            o.textContent = c;
-            s.appendChild(o);
-        });
-        s.value = current || '全部';
+    async function deleteExpense(id) {
+        if (!confirm('確定刪除呢筆消費？')) return;
+        expenses = expenses.filter(e => e.id !== id);
+        const data = buildCurrentTripPayload();
+        saveLocalTrip(currentTripId, data);
+        updateHomeCacheFromTripData(currentTripId, data);
+        populateFilters();
+        renderExpenseList();
+        await pushTripToCloud(currentTripId, data);
     }
 
-    function updateFilterDate() {
-        const s = document.getElementById('filterDate');
-        const current = s.value;
-        const dates = [...new Set(expenses.map(e => e.date))].sort().reverse();
-        s.innerHTML = '<option value="全部">全部日期</option>';
-        dates.forEach(d => {
-            const o = document.createElement('option');
-            o.value = d;
-            o.textContent = d;
-            s.appendChild(o);
-        });
-        s.value = current || '全部';
+    function populateFilters() {
+        const cats = [...new Set(expenses.map(e => e.category).filter(Boolean))];
+        const payers = [...new Set(expenses.map(e => e.payer).filter(Boolean))];
+        const dates = [...new Set(expenses.map(e => e.date).filter(Boolean))].sort().reverse();
+
+        const fill = (id, arr) => {
+            const el = document.getElementById(id);
+            const prev = el.value;
+            el.innerHTML = '<option value="全部">' + (id === 'filterCategory' ? '全部類別' : id === 'filterPayer' ? '全部人' : '全部日期') + '</option>' +
+                arr.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+            if (arr.includes(prev)) el.value = prev;
+        };
+        fill('filterCategory', cats);
+        fill('filterPayer', payers);
+        fill('filterDate', dates);
     }
 
     function resetFilter() {
@@ -972,1067 +933,365 @@
         renderExpenseList();
     }
 
-    function setSplitMode(m) {
-        currentSplitMode = m;
-        document.getElementById('equalModeBtn').className = m === 'equal' ? 'active' : '';
-        document.getElementById('customModeBtn').className = m === 'custom' ? 'active' : '';
-        renderSplitArea();
-    }
-
-    function selectAllMembers() {
-        document.querySelectorAll('.member-tag').forEach(t => t.classList.add('selected'));
-        updateSplitPreview();
-    }
-
-    function toggleMemberTag(t) {
-        t.classList.toggle('selected');
-        updateSplitPreview();
-    }
-
-    function toggleOtherPaymentInput() {
-        document.getElementById('otherPaymentContainer').style.display =
-            document.getElementById('paymentMethodSelect').value === '其他' ? 'block' : 'none';
-    }
-
-    function getPaymentMethod() {
-        const m = document.getElementById('paymentMethodSelect').value;
-        if (m === '其他') return document.getElementById('otherPaymentInput').value.trim() || '其他';
-        return m;
-    }
-
-    function setExpenseStage(stage) {
-        currentExpenseStage = stage;
-        if (stage === '當地消費') {
-            document.getElementById('stageLocalBtn').classList.add('active');
-            document.getElementById('stagePreBtn').classList.remove('active');
-            document.getElementById('preTripCurrencyGrid').style.display = 'none';
-            document.getElementById('actualHkdGrid').style.display = 'none';
-            const localCustom = customCategories.filter(c => c.type === 'local').map(c => c.name);
-            document.getElementById('categorySelect').innerHTML =
-                LOCAL_CATS.concat(localCustom).map(c => `<option value="${c}">${c}</option>`).join('');
-        } else {
-            document.getElementById('stagePreBtn').classList.add('active');
-            document.getElementById('stageLocalBtn').classList.remove('active');
-            document.getElementById('preTripCurrencyGrid').style.display = 'block';
-            toggleActualHkdInput();
-            const preCustom = customCategories.filter(c => c.type === 'pre').map(c => c.name);
-            document.getElementById('categorySelect').innerHTML =
-                PRE_CATS.concat(preCustom).map(c => `<option value="${c}">${c}</option>`).join('');
-        }
-    }
-
-    // 事前當地貨幣先顯示「實際港紙」欄位
-    function toggleActualHkdInput() {
-        if (currentExpenseStage !== '事前預訂') {
-            document.getElementById('actualHkdGrid').style.display = 'none';
-            return;
-        }
-        const type = document.getElementById('preTripCurrencyType').value;
-        document.getElementById('actualHkdGrid').style.display = (type === 'local') ? 'block' : 'none';
-    }
-
-    function renderSplitArea() {
-        const container = document.getElementById('splitArea');
-        if (members.length <= 1) {
-            container.innerHTML = '<div style="color:#999; font-size:13px; padding:10px;">單人旅程，無需分賬。</div>';
-            document.getElementById('splitTotalHint').style.display = 'none';
-            return;
-        }
-        document.getElementById('splitTotalHint').style.display = '';
-        const amount = parseFloat(document.getElementById('amountInput').value) || 0;
-        const cur = getSelectedCurrency();
-
-        if (currentSplitMode === 'equal') {
-            let html = '<div style="margin-top:8px; font-size:13px;"><strong>點擊選擇參與分賬嘅團友：</strong></div>' +
-                '<div class="select-all-btn" onclick="selectAllMembers()">👥 全部人平均分</div>' +
-                '<div class="member-tag-container">';
-            members.forEach(m => {
-                const isSelected = pendingExpenseSplitData && pendingExpenseSplitData.sharedWith && pendingExpenseSplitData.sharedWith.includes(m);
-                html += `<div class="member-tag ${isSelected ? 'selected' : ''}" data-member="${escapeHtml(m)}" onclick="toggleMemberTag(this)">${escapeHtml(m)}</div>`;
-            });
-            html += '</div>';
-            if (amount > 0) {
-                const cnt = document.querySelectorAll('.member-tag.selected').length;
-                if (cnt > 0) {
-                    html += `<div class="total-hint" id="equalSplitHint">💰 每人 ${cur} $${(amount / cnt).toFixed(2)} (${cnt}人)</div>`;
-                } else {
-                    html += `<div class="total-hint" id="equalSplitHint" style="color:#c62828;">⚠️ 請選擇至少一位團友</div>`;
-                }
-            }
-            container.innerHTML = html;
-        } else {
-            let html = '<div style="margin-top:8px; font-size:13px;"><strong>設定每人應付金額：</strong></div>';
-            members.forEach(m => {
-                const val = (pendingExpenseSplitData && pendingExpenseSplitData.splitDetails && pendingExpenseSplitData.splitDetails[m]) || customAmounts[m] || 0;
-                html += `<div class="member-split-row"><span>${escapeHtml(m)}</span><input type="number" class="custom-amount" data-member="${escapeHtml(m)}" value="${val}" step="0.01" min="0" onchange="updateCustomTotal()" onkeyup="updateCustomTotal()"><span style="color:#999; font-size:13px;">${cur}</span></div>`;
-            });
-            html += '<div id="customTotalDisplay" class="total-hint"></div>';
-            container.innerHTML = html;
-            updateCustomTotal();
-        }
-    }
-
-    function updateSplitPreview() {
-        if (currentSplitMode !== 'equal' || members.length <= 1) return;
-        const amt = parseFloat(document.getElementById('amountInput').value) || 0;
-        const hint = document.getElementById('equalSplitHint');
-        if (!hint) return;
-        const cnt = document.querySelectorAll('.member-tag.selected').length;
-        const cur = getSelectedCurrency();
-        if (cnt > 0 && amt > 0) {
-            hint.innerHTML = `💰 每人 ${cur} $${(amt / cnt).toFixed(2)} (${cnt}人)`;
-        } else if (amt > 0 && cnt === 0) {
-            hint.innerHTML = '⚠️ 請選擇至少一位團友';
-            hint.style.color = '#c62828';
-        }
-    }
-
-    function updateCustomTotal() {
-        let tot = 0;
-        const na = {};
-        document.querySelectorAll('.custom-amount').forEach(inp => {
-            const m = inp.dataset.member;
-            const v = parseFloat(inp.value) || 0;
-            na[m] = v;
-            tot += v;
-        });
-        customAmounts = na;
-        const target = parseFloat(document.getElementById('amountInput').value) || 0;
-        const disp = document.getElementById('customTotalDisplay');
-        const cur = getSelectedCurrency();
-        const diff = tot - target;
-        if (target > 0) {
-            if (Math.abs(diff) < 0.01) {
-                disp.innerHTML = `✅ 總計相符`;
-                disp.style.color = '#2e7d32';
-            } else {
-                disp.innerHTML = `⚠️ 差額: ${cur} $${Math.abs(diff).toFixed(2)}`;
-                disp.style.color = '#c62828';
-            }
-        } else {
-            disp.innerHTML = '';
-        }
-    }
-
-    // =============================================
-    // 消費 CRUD
-    // =============================================
-    function saveExpense() {
-        const payer = document.getElementById('payerSelect').value;
-        const amount = parseFloat(document.getElementById('amountInput').value);
-        const desc = document.getElementById('descInput').value || '消費';
-        const date = document.getElementById('expenseDate').value;
-        const category = document.getElementById('categorySelect').value;
-
-        if (isNaN(amount) || amount <= 0) { alert('請輸入有效金額'); return; }
-
-        let finalCurrency = getSelectedCurrency();
-        let actualHkd = null;
-
-        if (currentExpenseStage === '事前預訂') {
-            const type = document.getElementById('preTripCurrencyType').value;
-            if (type === 'hkd') {
-                finalCurrency = 'HKD';
-            } else {
-                // 事前當地貨幣：睇有冇入實際港紙
-                const actualVal = parseFloat(document.getElementById('actualHkdInput').value);
-                if (!isNaN(actualVal) && actualVal > 0) {
-                    actualHkd = actualVal;
-                }
-            }
-        }
-
-        let sharedWith = [], splitDetails = {};
-        if (members.length <= 1) {
-            sharedWith = members;
-            splitDetails[members[0]] = amount;
-        } else {
-            if (currentSplitMode === 'equal') {
-                document.querySelectorAll('.member-tag.selected').forEach(t => sharedWith.push(t.dataset.member));
-                if (!sharedWith.length) { alert('請選擇團友'); return; }
-                const pp = amount / sharedWith.length;
-                sharedWith.forEach(m => splitDetails[m] = pp);
-            } else {
-                let tc = 0;
-                members.forEach(m => {
-                    const v = customAmounts[m] || 0;
-                    if (v > 0) {
-                        sharedWith.push(m);
-                        splitDetails[m] = v;
-                        tc += v;
-                    }
-                });
-                if (Math.abs(tc - amount) > 0.01) { alert('自訂金額不符'); return; }
-            }
-        }
-
-        saveExpenseToFirestore({
-            payer, amount, desc, date, category,
-            currency: finalCurrency,
-            actualHkd: actualHkd,
-            paymentMethod: getPaymentMethod(),
-            stage: currentExpenseStage,
-            sharedWith, splitDetails,
-            splitMode: currentSplitMode,
-            id: editingExpenseId || Date.now() + '-' + Math.random().toString(36)
-        });
-        cancelEdit();
-    }
-
-    function editExpense(id) {
-        const e = expenses.find(x => x.id === id);
-        if (!e) return;
-        editingExpenseId = id;
-
-        setExpenseStage(e.stage || '當地消費');
-        document.getElementById('payerSelect').value = e.payer;
-        document.getElementById('amountInput').value = e.amount;
-        document.getElementById('expenseDate').value = e.date;
-        document.getElementById('categorySelect').value = e.category;
-        document.getElementById('descInput').value = e.desc;
-
-        if (e.stage === '事前預訂') {
-            const currencyType = (e.currency === 'HKD') ? 'hkd' : 'local';
-            document.getElementById('preTripCurrencyType').value = currencyType;
-            toggleActualHkdInput();
-            // 還原 actualHkd
-            if (e.actualHkd) {
-                document.getElementById('actualHkdInput').value = e.actualHkd;
-            } else {
-                document.getElementById('actualHkdInput').value = '';
-            }
-        }
-
-        document.getElementById('paymentMethodSelect').value = e.paymentMethod || '現金';
-        toggleOtherPaymentInput();
-
-        currentSplitMode = e.splitMode || 'equal';
-        customAmounts = {};
-        if (e.splitMode === 'custom') {
-            customAmounts = { ...e.splitDetails };
-        }
-
-        pendingExpenseSplitData = {
-            sharedWith: e.sharedWith || [],
-            splitDetails: e.splitDetails || {}
-        };
-
-        document.getElementById('formTitle').innerHTML = '✏️ 編輯消費';
-        document.getElementById('saveExpenseBtn').innerHTML = '💾 儲存修改';
-        document.getElementById('cancelEditBtn').style.display = 'block';
-        document.getElementById('expenseFormCard').classList.add('editing-mode');
-
-        setSplitMode(currentSplitMode);
-        if (currentSplitMode === 'equal') {
-            renderSplitArea();
-            document.querySelectorAll('.member-tag').forEach(tag => {
-                if (e.sharedWith && e.sharedWith.includes(tag.dataset.member)) {
-                    tag.classList.add('selected');
-                } else {
-                    tag.classList.remove('selected');
-                }
-            });
-            updateSplitPreview();
-        }
-
-        // Scroll to form
-        document.getElementById('expenseFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-
-    function cancelEdit() {
-        editingExpenseId = null;
-        pendingExpenseSplitData = null;
-        document.getElementById('amountInput').value = '';
-        document.getElementById('descInput').value = '';
-        document.getElementById('actualHkdInput').value = '';
-        document.getElementById('expenseDate').value = today;
-        document.getElementById('categorySelect').value = LOCAL_CATS[0];
-        customAmounts = {};
-        document.getElementById('formTitle').innerHTML = '➕ 新增消費';
-        document.getElementById('saveExpenseBtn').innerHTML = '➕ 新增消費';
-        document.getElementById('cancelEditBtn').style.display = 'none';
-        document.getElementById('expenseFormCard').classList.remove('editing-mode');
-        setSplitMode('equal');
-        setExpenseStage('當地消費');
-        renderSplitArea();
-    }
-
-    function deleteExpense(id) {
-        if (!confirm('確定刪除？')) return;
-        if (editingExpenseId === id) cancelEdit();
-        deleteExpenseFromFirestore(id);
-    }
-
-    // =============================================
-    // 消費記錄列表 (分階段 + 日期收合)
-    // =============================================
-    // 收合狀態記憶
-    let expandedDays = {}; // { 'local-2026-11-15': true, ... }
-    let expandedStages = {}; // { 'local': true, 'pre': false }
-
-    function toggleStageSection(stage) {
-        const key = stage === '事前預訂' ? 'pre' : 'local';
-        expandedStages[key] = !expandedStages[key];
-        renderExpenseList();
-    }
-
-    function toggleDaySection(stageKey, date) {
-        const key = `${stageKey}-${date}`;
-        expandedDays[key] = !expandedDays[key];
-        renderExpenseList();
-    }
-
     function renderExpenseList() {
+        const cat = document.getElementById('filterCategory').value;
+        const payer = document.getElementById('filterPayer').value;
+        const date = document.getElementById('filterDate').value;
+
+        const filtered = expenses.filter(e =>
+            (cat === '全部' || e.category === cat) &&
+            (payer === '全部' || e.payer === payer) &&
+            (date === '全部' || e.date === date)
+        );
+
         const container = document.getElementById('expenseList');
-        const fc = document.getElementById('filterCategory').value;
-        const fp = document.getElementById('filterPayer').value;
-        const fd = document.getElementById('filterDate').value;
-
-        let filtered = expenses;
-        if (fc !== '全部') filtered = filtered.filter(e => e.category === fc);
-        if (fp !== '全部') filtered = filtered.filter(e => e.payer === fp);
-        if (fd !== '全部') filtered = filtered.filter(e => e.date === fd);
-
         if (!filtered.length) {
-            container.innerHTML = '<p style="color:#999;text-align:center;padding:20px;font-size:13px;">未有記錄</p>';
+            container.innerHTML = '<div class="empty-state">暫無符合條件嘅消費</div>';
             return;
         }
 
-        // 分開當地同事前
-        const localExpenses = filtered.filter(e => e.stage !== '事前預訂');
-        const preExpenses = filtered.filter(e => e.stage === '事前預訂');
+        const stages = [
+            { key: '當地消費', label: '📍 當地消費', cls: 'local' },
+            { key: '事前預訂', label: '💻 事前預訂', cls: 'pre' }
+        ];
 
-        // 揾當地最新日期 (用嚟預設展開)
-        let localLatestDate = '';
-        if (localExpenses.length) {
-            localLatestDate = localExpenses.map(e => e.date).sort().reverse()[0];
-        }
+        container.innerHTML = stages.map(st => {
+            const list = filtered.filter(e => (e.stage || '當地消費') === st.key);
+            if (!list.length) return '';
+            const byDate = {};
+            list.forEach(e => { (byDate[e.date || '未定'] = byDate[e.date || '未定'] || []).push(e); });
+            const sum = list.reduce((a, b) => a + (Number(b.amount) || 0), 0);
 
-        let html = `<h3 style="font-size:16px;">📋 記錄 (${filtered.length} 筆)</h3>`;
+            const daysHtml = Object.keys(byDate).sort().reverse().map((d, idx) => {
+                const items = byDate[d];
+                const dSum = items.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+                const dayId = `${st.cls}_day_${idx}`;
+                return `
+                    <div class="day-header expanded" onclick="toggleCollapse('${dayId}', this)">
+                        <span class="arrow">▶</span>
+                        <span>📅 ${escapeHtml(d)}</span>
+                        <span class="day-total">$${dSum.toFixed(2)}</span>
+                    </div>
+                    <div class="day-content show" id="${dayId}">
+                        ${items.map(e => {
+                            const curTag = e.stage === '事前預訂' ? (e.currencyType === 'hkd' ? 'HKD' : (e.actualHkd ? `HKD $${Number(e.actualHkd).toFixed(2)}` : '當地')) : (homeDataCache[currentTripId]?.currency || '當地');
+                            const splitText = Object.entries(e.splits || {}).map(([k, v]) => `${k} $${Number(v).toFixed(1)}`).join('、');
+                            return `<div class="expense-item">
+                                <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                                    <div>
+                                        <strong>${escapeHtml(e.desc)}</strong>
+                                        <span class="category-badge">${escapeHtml(e.category || '')}</span>
+                                        <div style="font-size:12px;color:#666;margin-top:4px;">💰 ${escapeHtml(e.payer)} 俾咗 <strong>$${Number(e.amount).toFixed(2)}</strong> (${escapeHtml(curTag)}) · ${escapeHtml(e.paymentMethod || '')}</div>
+                                        <div style="font-size:12px;color:#888;margin-top:2px;">👥 ${escapeHtml(splitText)}</div>
+                                    </div>
+                                    <div class="expense-actions">
+                                        <button class="edit-btn" onclick="editExpense('${e.id}')">改</button>
+                                        <button class="delete-btn" onclick="deleteExpense('${e.id}')">刪</button>
+                                    </div>
+                                </div>
+                            </div>`;
+                        }).join('')}
+                    </div>`;
+            }).join('');
 
-        // === 當地消費段 ===
-        if (localExpenses.length) {
-            const stageKey = 'local';
-            const isExpanded = expandedStages[stageKey] !== false; // 預設展開
-            html += `<div class="stage-section">
-                <div class="stage-section-header local ${isExpanded ? 'expanded' : ''}" onclick="toggleStageSection('當地消費')">
+            const stId = `stage_${st.cls}`;
+            return `<div class="stage-section">
+                <div class="stage-section-header ${st.cls} expanded" onclick="toggleCollapse('${stId}', this)">
                     <span class="arrow">▶</span>
-                    <span>📍 當地消費 (${localExpenses.length} 筆)</span>
+                    <span>${st.label}（$${sum.toFixed(2)}）</span>
                 </div>
-                <div class="stage-section-content ${isExpanded ? 'show' : ''}">`;
-
-            // 按日期分組
-            const localByDate = {};
-            localExpenses.forEach(e => {
-                if (!localByDate[e.date]) localByDate[e.date] = [];
-                localByDate[e.date].push(e);
-            });
-            const localDates = Object.keys(localByDate).sort().reverse();
-
-            localDates.forEach(date => {
-                const dayExpenses = localByDate[date];
-                // 分開貨幣計小計
-                const totalsByCurrency = {};
-                dayExpenses.forEach(x => {
-                    const cur = x.currency || getSelectedCurrency();
-                    if (!totalsByCurrency[cur]) totalsByCurrency[cur] = 0;
-                    totalsByCurrency[cur] += x.amount;
-                });
-                const dayKey = `${stageKey}-${date}`;
-                // 最新日期預設展開
-                const dayExpanded = expandedDays[dayKey] !== undefined
-                    ? expandedDays[dayKey]
-                    : (date === localLatestDate);
-
-                const totalStr = Object.entries(totalsByCurrency)
-                    .map(([cur, val]) => `${cur} $${val.toFixed(2)}`)
-                    .join(' + ');
-
-                html += `<div class="day-header ${dayExpanded ? 'expanded' : ''}" onclick="toggleDaySection('${stageKey}','${date}')">
-                    <span class="arrow">▶</span>
-                    <strong>📅 ${date}</strong>
-                    <span class="day-total">${totalStr}</span>
-                </div>
-                <div class="day-content ${dayExpanded ? 'show' : ''}">`;
-
-                dayExpenses.forEach(e => {
-                    html += renderExpenseItem(e);
-                });
-
-                html += `</div>`;
-            });
-
-            html += `</div></div>`;
-        }
-
-        // === 事前預訂段 ===
-        if (preExpenses.length) {
-            const stageKey = 'pre';
-            const isExpanded = expandedStages[stageKey] === true; // 預設收合
-            html += `<div class="stage-section">
-                <div class="stage-section-header pre ${isExpanded ? 'expanded' : ''}" onclick="toggleStageSection('事前預訂')">
-                    <span class="arrow">▶</span>
-                    <span>💻 事前預訂 (${preExpenses.length} 筆)</span>
-                </div>
-                <div class="stage-section-content ${isExpanded ? 'show' : ''}">`;
-
-            const preByDate = {};
-            preExpenses.forEach(e => {
-                if (!preByDate[e.date]) preByDate[e.date] = [];
-                preByDate[e.date].push(e);
-            });
-            const preDates = Object.keys(preByDate).sort().reverse();
-
-            preDates.forEach(date => {
-                const dayExpenses = preByDate[date];
-                // 分開貨幣計小計
-                const totalsByCurrency = {};
-                dayExpenses.forEach(x => {
-                    const cur = x.currency || 'HKD';
-                    if (!totalsByCurrency[cur]) totalsByCurrency[cur] = 0;
-                    totalsByCurrency[cur] += x.amount;
-                });
-                const dayKey = `${stageKey}-${date}`;
-                const dayExpanded = expandedDays[dayKey] === true; // 預設收合
-
-                // 顯示每種貨幣嘅小計
-                const totalStr = Object.entries(totalsByCurrency)
-                    .map(([cur, val]) => `${cur} $${val.toFixed(2)}`)
-                    .join(' + ');
-
-                html += `<div class="day-header ${dayExpanded ? 'expanded' : ''}" onclick="toggleDaySection('${stageKey}','${date}')">
-                    <span class="arrow">▶</span>
-                    <strong>📅 ${date}</strong>
-                    <span class="day-total">${totalStr}</span>
-                </div>
-                <div class="day-content ${dayExpanded ? 'show' : ''}">`;
-
-                dayExpenses.forEach(e => {
-                    html += renderExpenseItem(e);
-                });
-
-                html += `</div>`;
-            });
-
-            html += `</div></div>`;
-        }
-
-        container.innerHTML = html;
+                <div class="stage-section-content show" id="${stId}">${daysHtml}</div>
+            </div>`;
+        }).join('');
     }
 
-    function renderExpenseItem(e) {
-        let extraInfo = '';
-        // 事前當地貨幣：顯示 actualHkd 或預估標記
-        if (e.stage === '事前預訂' && e.currency !== 'HKD') {
-            if (e.actualHkd) {
-                extraInfo = ` <span style="color:#2e7d32; font-size:11px;">(實際 HKD $${e.actualHkd.toFixed(2)})</span>`;
-            } else {
-                extraInfo = ` <span class="estimated-tag">(待計匯率)</span>`;
-            }
-        }
-
-        return `<div class="expense-item">
-            <div style="display:flex;justify-content:space-between;">
-                <div>
-                    <strong>${escapeHtml(e.desc)}</strong>
-                    <span class="category-badge">${escapeHtml(e.category)}</span>
-                </div>
-                <div class="expense-actions">
-                    <button class="edit-btn" onclick="editExpense('${e.id}')">✏️</button>
-                    <button class="delete-btn" onclick="deleteExpense('${e.id}')">🗑️</button>
-                </div>
-            </div>
-            <div style="margin-top:4px; font-size:13px;">💸 ${escapeHtml(e.payer)} 俾咗 ${e.currency} $${e.amount.toFixed(2)}${extraInfo}</div>
-        </div>`;
+    function toggleCollapse(id, headerEl) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('show');
+        headerEl.classList.toggle('expanded');
     }
 
-    // =============================================
-    // 總結表
-    // =============================================
-    function generateFullReport() {
-        if (!expenses.length) { alert('未有資料'); return; }
-        document.getElementById('reportRangeModal').style.display = 'flex';
-    }
-
-    function closeReport() {
-        reportIsOpen = false;
-        document.getElementById('resultArea').innerHTML = '';
-    }
-
-    function isAnyModalOpen() {
-        const modals = document.querySelectorAll('.modal-overlay');
-        for (const m of modals) {
-            if (m.style.display === 'flex') return true;
-        }
-        return false;
-    }
+    // 總結表與匯率
+    function openReportRangeModal() { document.getElementById('reportRangeModal').style.display = 'flex'; }
 
     function selectReportRange(type) {
         pendingReportType = type;
         document.getElementById('reportRangeModal').style.display = 'none';
-
-        const hasLocal = expenses.some(e => e.stage !== '事前預訂');
-        const hasPreLocalCurrency = expenses.some(e => e.stage === '事前預訂' && e.currency !== 'HKD' && !e.actualHkd);
-
-        let needRate = false;
-
-        if (type === 'local') {
-            // 當地報表唔使匯率，直接顯示原幣
-            needRate = false;
-        } else if (type === 'total') {
-            if (hasLocal) needRate = true;
-            if (hasPreLocalCurrency) needRate = true;
-        } else if (type === 'pre') {
-            if (hasPreLocalCurrency) needRate = true;
-        }
-
-        if (needRate) {
-            openExchangeRateModal('report');
+        const cur = homeDataCache[currentTripId]?.currency || 'HKD';
+        const hasLocal = expenses.some(e => (e.stage || '當地消費') === '當地消費');
+        if (type !== 'pre' && cur !== 'HKD' && hasLocal) {
+            openExchangeRateModal(cur);
         } else {
-            _generateFullReport(type, null);
+            renderReport(type, 1);
         }
     }
 
-    function openExchangeRateModal(mode) {
-        // 先收埋所有其他 modal
-        document.querySelectorAll('.modal-overlay').forEach(m => {
-            if (m.id !== 'exchangeRateModal') m.style.display = 'none';
-        });
-
-        const currency = getSelectedCurrency();
-        document.getElementById('baseCurrencyLabel').textContent = currency;
-
-        // 根據貨幣設定 placeholder
-        updateRatePlaceholder();
-
-        // 設定 mode tabs 預設
-        currentRateMode = 'B';
-        setRateMode('B');
-
+    function openExchangeRateModal(cur) {
+        document.getElementById('baseCurrencyLabel').textContent = cur;
+        setRateMode(currentRateMode);
         document.getElementById('exchangeRateInput').value = lastExchangeRate || '';
-
-        const hint = document.getElementById('lastRateHint');
-        if (lastExchangeRate) {
-            hint.textContent = `上次匯率: 1 ${currency} = ${lastExchangeRate} HKD`;
-            hint.style.display = 'block';
-        } else {
-            hint.style.display = 'none';
-        }
-
-        document.getElementById('exchangeRateModal').dataset.mode = mode;
         document.getElementById('exchangeRateModal').style.display = 'flex';
     }
 
     function setRateMode(mode) {
         currentRateMode = mode;
-        document.getElementById('rateModeA').className = mode === 'A' ? 'active' : '';
-        document.getElementById('rateModeB').className = mode === 'B' ? 'active' : '';
-
-        const currency = getSelectedCurrency();
-        const label = document.getElementById('rateLabel');
-        const placeholder = document.getElementById('ratePlaceholderHint');
-
-        if (mode === 'A') {
-            // 1 HKD = ? 當地
-            label.innerHTML = `1 HKD = ? <strong>${currency}</strong>`;
-            const ph = RATE_PLACEHOLDERS_A[currency] || '';
-            placeholder.textContent = ph ? `參考: 1 HKD ≈ ${ph} ${currency}` : '';
-            document.getElementById('exchangeRateInput').placeholder = ph || '例如: 4';
-        } else {
-            // 1 當地 = ? HKD
-            label.innerHTML = `1 <strong>${currency}</strong> = ? HKD`;
-            const ph = RATE_PLACEHOLDERS[currency] || '';
-            placeholder.textContent = ph ? `參考: 1 ${currency} ≈ ${ph} HKD` : '';
-            document.getElementById('exchangeRateInput').placeholder = ph || '例如: 0.05';
-        }
-
-        // 如果已有 lastExchangeRate，轉 mode 時要轉換顯示
-        if (lastExchangeRate) {
-            // lastExchangeRate 永遠以 mode B 存 (1 當地 = ? HKD)
-            if (mode === 'B') {
-                document.getElementById('exchangeRateInput').value = lastExchangeRate;
-            } else {
-                // A = 1 / B
-                document.getElementById('exchangeRateInput').value = (1 / lastExchangeRate).toFixed(4);
-            }
-        }
-    }
-
-    function updateRatePlaceholder() {
-        const currency = getSelectedCurrency();
-        const ph = RATE_PLACEHOLDERS[currency] || '';
-        const phA = RATE_PLACEHOLDERS_A[currency] || '';
-        if (currentRateMode === 'B') {
-            document.getElementById('exchangeRateInput').placeholder = ph || '例如: 0.05';
-        } else {
-            document.getElementById('exchangeRateInput').placeholder = phA || '例如: 4';
-        }
+        const cur = homeDataCache[currentTripId]?.currency || 'HKD';
+        document.getElementById('rateModeA').classList.toggle('active', mode === 'A');
+        document.getElementById('rateModeB').classList.toggle('active', mode === 'B');
+        document.getElementById('rateLabel').textContent = mode === 'A' ? `1 HKD = ? ${cur}` : `1 ${cur} = ? HKD`;
+        document.getElementById('ratePlaceholderHint').textContent = mode === 'A'
+            ? `參考：${RATE_PLACEHOLDERS_A[cur] || '4.0'}`
+            : `參考：${RATE_PLACEHOLDERS[cur] || '0.25'}`;
     }
 
     function applyExchangeRate() {
-        const rawVal = parseFloat(document.getElementById('exchangeRateInput').value);
-        if (isNaN(rawVal) || rawVal <= 0) { alert('請輸入有效匯率'); return; }
+        const rate = parseFloat(document.getElementById('exchangeRateInput').value);
+        if (isNaN(rate) || rate <= 0) return alert('請輸入有效匯率');
+        lastExchangeRate = rate;
         document.getElementById('exchangeRateModal').style.display = 'none';
-
-        // 統一存做 mode B (1 當地 = ? HKD)
-        let rateB;
-        if (currentRateMode === 'A') {
-            // A = 1 HKD = ? 當地 → B = 1 / A
-            rateB = 1 / rawVal;
-        } else {
-            rateB = rawVal;
-        }
-
-        lastExchangeRate = rateB;
-        const mode = document.getElementById('exchangeRateModal').dataset.mode;
-
-        // 儲存匯率到 Firestore
-        if (db) {
-            const h = window.firebaseHelpers;
-            h.setDoc(h.doc(db, 'trips', currentTripId, 'settings', 'config'),
-                { lastExchangeRate: rateB }, { merge: true }).catch(e => console.error(e));
-        }
-
-        if (mode === 'report') {
-            _generateFullReport(pendingReportType, rateB);
-        } else if (mode === 'excel') {
-            _exportToExcel(rateB);
-        }
+        renderReport(pendingReportType, rate);
     }
 
-    // Helper: 計算每筆消費嘅 HKD 值
-    function getExpenseHkd(e, exchangeRate) {
-        if (e.currency === 'HKD') return e.amount;
-        // 事前當地貨幣有 actualHkd 就用
-        if (e.actualHkd) return e.actualHkd;
-        // 否則用匯率
-        return e.amount * (exchangeRate || 0);
+    function convertToHkd(amount, rate) {
+        if (!rate || rate <= 0) return amount;
+        return currentRateMode === 'A' ? amount / rate : amount * rate;
     }
 
-    function _generateFullReport(type, exchangeRate) {
-        const currency = getSelectedCurrency();
-        const wasAlreadyOpen = reportIsOpen;
-        reportIsOpen = true;
-
-        // 1. 篩選
-        let filtered = expenses.filter(e => {
-            if (type === 'pre' && e.stage !== '事前預訂') return false;
-            if (type === 'local' && e.stage === '事前預訂') return false;
+    function renderReport(type, rate) {
+        const filtered = expenses.filter(e => {
+            if (type === 'local') return (e.stage || '當地消費') === '當地消費';
+            if (type === 'pre') return e.stage === '事前預訂';
             return true;
         });
 
-        // 2. 分開計事前同當地總額
-        let totalPreHkd = 0, totalLocalOriginal = 0, totalLocalHkd = 0;
+        const cur = homeDataCache[currentTripId]?.currency || 'HKD';
+        const balances = {};
+        const paid = {};
+        const catTotals = {};
+        let totalHkd = 0;
+
+        members.forEach(m => { balances[m] = 0; paid[m] = 0; });
+
         filtered.forEach(e => {
-            const hkdVal = getExpenseHkd(e, exchangeRate);
+            let amtHkd = Number(e.amount) || 0;
             if (e.stage === '事前預訂') {
-                totalPreHkd += hkdVal;
-            } else {
-                totalLocalOriginal += e.amount;
-                totalLocalHkd += hkdVal;
+                amtHkd = e.currencyType === 'hkd' ? amtHkd : (Number(e.actualHkd) || convertToHkd(amtHkd, rate));
+            } else if (cur !== 'HKD') {
+                amtHkd = convertToHkd(amtHkd, rate);
             }
-        });
+            totalHkd += amtHkd;
+            paid[e.payer] = (paid[e.payer] || 0) + amtHkd;
+            catTotals[e.category || '其他'] = (catTotals[e.category || '其他'] || 0) + amtHkd;
 
-        let grandTotalHkd = totalPreHkd + totalLocalHkd;
-
-        // 3. 結餘計算
-        // local 報表用原幣計；pre / total 用 HKD 計
-        const useOriginal = (type === 'local');
-        const balance = {};
-        members.forEach(m => { balance[m] = 0; });
-
-        filtered.forEach(e => {
-            if (useOriginal) {
-                // 當地報表：用原幣金額計
-                balance[e.payer] += e.amount;
-                (e.sharedWith || []).forEach(p => {
-                    if (e.splitDetails && e.splitDetails[p] !== undefined) {
-                        balance[p] -= e.splitDetails[p];
-                    }
-                });
-            } else {
-                // pre / total 報表：用 HKD 計
-                const hkdVal = getExpenseHkd(e, exchangeRate);
-                balance[e.payer] += hkdVal;
-                (e.sharedWith || []).forEach(p => {
-                    if (e.splitDetails && e.splitDetails[p] !== undefined) {
-                        // 按比例計分攤 HKD：每人分攤 = splitDetails[p] / amount * hkdVal
-                        const ratio = e.amount > 0 ? e.splitDetails[p] / e.amount : 0;
-                        balance[p] -= hkdVal * ratio;
-                    }
-                });
-            }
-        });
-
-        const creditors = [], debtors = [];
-        members.forEach(m => {
-            const b = balance[m];
-            if (Math.abs(b) < 0.01) {
-                balance[m] = 0;
-            } else if (b > 0) {
-                creditors.push({ name: m, amount: b });
-            } else if (b < 0) {
-                debtors.push({ name: m, amount: -b });
-            }
-        });
-        creditors.sort((a, b) => b.amount - a.amount);
-        debtors.sort((a, b) => b.amount - a.amount);
-
-        // 還款方案
-        const transactions = [];
-        {
-            let i = 0, j = 0;
-            const dCopy = debtors.map(d => ({ ...d }));
-            const cCopy = creditors.map(c => ({ ...c }));
-            while (i < dCopy.length && j < cCopy.length) {
-                const d = dCopy[i], c = cCopy[j];
-                const amt = Math.min(d.amount, c.amount);
-                transactions.push({ from: d.name, to: c.name, amount: amt });
-                d.amount -= amt;
-                c.amount -= amt;
-                if (d.amount < 0.01) i++;
-                if (c.amount < 0.01) j++;
-            }
-        }
-
-        // 金額顯示格式 helper
-        const fmtMoney = (amt) => {
-            if (useOriginal) {
-                return `${currency} $${amt.toFixed(2)}`;
-            } else {
-                return `HKD $${amt.toFixed(2)}`;
-            }
-        };
-
-        let title = type === 'pre' ? '💻 事前預訂 (HKD)'
-            : type === 'local' ? '📍 當地消費'
-            : '🌍 全部 Total';
-
-        // ========== Summary Box ==========
-        let html = `<div class="summary-box">
-            <button class="close-report-btn" onclick="closeReport()">❌ 收埋</button>
-            <h3 style="margin-top:0;color:white;">📊 總結表 - ${title}</h3>`;
-
-        if (type === 'pre') {
-            html += `<div class="summary-row"><span>總額</span><span style="font-size:20px;font-weight:bold;">HKD $${totalPreHkd.toFixed(2)}</span></div>`;
-        } else if (type === 'local') {
-            html += `<div class="summary-row"><span>當地總額</span><span style="font-size:20px;font-weight:bold;">${currency} $${totalLocalOriginal.toFixed(2)}</span></div>`;
-            if (exchangeRate) {
-                html += `<div class="summary-row"><span>換算 HKD</span><span>HKD $${totalLocalHkd.toFixed(2)}</span></div>`;
-            }
-        } else {
-            html += `<div class="summary-row"><span>💻 事前</span><span>HKD $${totalPreHkd.toFixed(2)}</span></div>`;
-            html += `<div class="summary-row"><span>📍 當地</span><span>${currency} $${totalLocalOriginal.toFixed(2)}`;
-            if (exchangeRate) {
-                html += ` (≈HKD $${totalLocalHkd.toFixed(2)})`;
-            }
-            html += `</span></div>`;
-            html += `<div class="summary-row" style="border-top:1px solid rgba(255,255,255,0.3);margin-top:8px;padding-top:8px;"><span>🌍 總計 (HKD)</span><span style="font-size:24px;font-weight:bold;">HKD $${grandTotalHkd.toFixed(2)}</span></div>`;
-        }
-        html += `</div>`;
-
-        // ========== 類別分析 ==========
-        html += `<h3 style="font-size:15px;">📈 類別分析</h3>`;
-        const catTotal = {};
-        filtered.forEach(e => {
-            const val = useOriginal ? e.amount : getExpenseHkd(e, exchangeRate);
-            catTotal[e.category] = (catTotal[e.category] || 0) + val;
-        });
-        const catSum = Object.values(catTotal).reduce((a, b) => a + b, 0);
-
-        if (catSum > 0) {
-            const colors = {
-                '餐飲': '#FF9800', '交通': '#03A9F4', '景點': '#9C27B0', '購物': '#F44336',
-                '便利店': '#795548', '其他': '#9E9E9E', '機票': '#0D47A1', '酒店': '#004D40',
-                '網上Booking': '#4A148C', '事前其他': '#F57F17'
-            };
-            const catLabel = useOriginal ? currency : 'HKD';
-            Object.entries(catTotal).sort((a, b) => b[1] - a[1]).forEach(([cat, amt]) => {
-                const pct = (amt / catSum * 100).toFixed(1);
-                const cleanCat = cat.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '');
-                const color = colors[cleanCat] || '#999';
-                html += `<div class="category-stat">
-                    <span style="min-width:60px;">${escapeHtml(cat)}</span>
-                    <div class="progress-bar"><div class="progress-fill" style="width:${pct}%; background:${color};"></div></div>
-                    <span style="min-width:80px; text-align:right;">${catLabel} $${amt.toFixed(2)} (${pct}%)</span>
-                </div>`;
-            });
-        } else {
-            html += '<p style="color:#999;font-size:13px;">未有類別資料</p>';
-        }
-
-        // ========== 個人結餘 ==========
-        html += `<h3 style="font-size:15px;">👤 結餘</h3><div class="table-wrapper"><table><tr><th>團友</th><th>結餘</th></tr>`;
-        members.forEach(m => {
-            const bal = balance[m];
-            let display;
-            if (useOriginal) {
-                display = `${currency} $${Math.abs(bal).toFixed(2)}`;
-                if (exchangeRate) {
-                    display += `<br><span style="font-size:12px;">HKD $${(Math.abs(bal) * exchangeRate).toFixed(2)}</span>`;
-                }
-            } else {
-                display = `HKD $${Math.abs(bal).toFixed(2)}`;
-            }
-            const status = bal > 0 ? '收' : bal < 0 ? '俾' : '-';
-            const cls = bal > 0 ? 'balance-positive' : bal < 0 ? 'balance-negative' : '';
-            html += `<tr><td>${escapeHtml(m)}</td><td class="${cls}">${status} ${display}</td></tr>`;
-        });
-        html += `</table></div>`;
-
-        // ========== 還款方案 ==========
-        html += `<h3 style="font-size:15px;">💸 還款方案</h3><div class="table-wrapper"><table><tr><th>邊個俾邊個</th><th style="text-align:right;">金額</th><th style="text-align:center;">已結算</th></tr>`;
-        if (!transactions.length) {
-            html += '<tr><td colspan="3" style="text-align:center;">✅ 無數找</td></tr>';
-        } else {
-            transactions.forEach(t => {
-                const display = fmtMoney(t.amount);
-                const settledKey = `${t.from}|${t.to}`;
-                const isSettled = settledTransactions[settledKey];
-                const rowClass = isSettled ? 'settled-row' : '';
-                const settleBtn = isSettled
-                    ? '✅ 已收'
-                    : `<button class="settle-btn" onclick="markTransactionSettled('${t.from}','${t.to}')">確認收錢</button>`;
-                html += `<tr class="${rowClass}">
-                    <td>${escapeHtml(t.from)} 俾 ${escapeHtml(t.to)}</td>
-                    <td style="text-align:right; font-weight:600;">${display}</td>
-                    <td style="text-align:center;">${settleBtn}</td>
-                </tr>`;
-            });
-        }
-        html += `</table></div>`;
-
-        document.getElementById('resultArea').innerHTML = html;
-        // 只喺第一次開時先 scroll
-        if (!wasAlreadyOpen) {
-            document.getElementById('resultArea').scrollIntoView({ behavior: 'smooth' });
-        }
-    }
-
-    // =============================================
-    // Excel 匯出 (多分頁)
-    // =============================================
-    function exportToExcel() {
-        if (!expenses.length) { alert('未有資料'); return; }
-        if (typeof XLSX === 'undefined') { alert('Excel 組件載入中'); return; }
-
-        const currency = getSelectedCurrency();
-        const hasLocal = expenses.some(e => e.stage !== '事前預訂');
-        const hasPreLocalCurrency = expenses.some(e => e.stage === '事前預訂' && e.currency !== 'HKD' && !e.actualHkd);
-
-        if (hasLocal || hasPreLocalCurrency) {
-            openExchangeRateModal('excel');
-        } else {
-            _exportToExcel(null);
-        }
-    }
-
-    function _exportToExcel(exchangeRate) {
-        const currency = getSelectedCurrency();
-        const wb = XLSX.utils.book_new();
-        const sortedExpenses = [...expenses].sort((a, b) => new Date(a.date) - new Date(b.date));
-
-        // ===== Sheet 1: 消費明細 =====
-        const detailHdr = ['日期', '階段', '類別', '描述', '付款人', '金額', '幣種', '港幣結算', '付款方式', '參與者'];
-        const detailData = [detailHdr];
-        sortedExpenses.forEach(e => {
-            const hkdVal = getExpenseHkd(e, exchangeRate);
-            detailData.push([
-                e.date, e.stage, e.category, e.desc, e.payer, e.amount, e.currency,
-                hkdVal.toFixed(2),
-                e.paymentMethod || '現金',
-                (e.sharedWith || []).join(', ')
-            ]);
-        });
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detailData), "消費明細");
-
-        // ===== Sheet 2: 結餘總結 =====
-        const balance = {};
-        members.forEach(m => balance[m] = 0);
-        sortedExpenses.forEach(e => {
-            const hkdVal = getExpenseHkd(e, exchangeRate);
-            balance[e.payer] += hkdVal;
-            (e.sharedWith || []).forEach(p => {
-                if (e.splitDetails && e.splitDetails[p] !== undefined) {
-                    // 按比例計分攤 HKD
-                    const ratio = e.amount > 0 ? e.splitDetails[p] / e.amount : 0;
-                    balance[p] -= hkdVal * ratio;
-                }
+            const splitSum = Object.values(e.splits || {}).reduce((a, b) => a + (Number(b) || 0), 0) || 1;
+            const ratio = amtHkd / splitSum;
+            balances[e.payer] = (balances[e.payer] || 0) + amtHkd;
+            Object.entries(e.splits || {}).forEach(([m, v]) => {
+                balances[m] = (balances[m] || 0) - (Number(v) || 0) * ratio;
             });
         });
-        const balanceHdr = ['團友', '結餘 (HKD)', '狀態'];
-        const balanceData = [balanceHdr];
-        members.forEach(m => {
-            const b = balance[m];
-            const status = b > 0.01 ? '收' : b < -0.01 ? '俾' : '平';
-            balanceData.push([m, b.toFixed(2), status]);
-        });
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(balanceData), "結餘總結");
 
-        // ===== Sheet 3: 還款方案 =====
-        const creditors = [], debtors = [];
+        // 簡化轉賬
+        const debtors = [], creditors = [];
         members.forEach(m => {
-            const b = balance[m];
-            if (b > 0.01) creditors.push({ name: m, amount: b });
-            else if (b < -0.01) debtors.push({ name: m, amount: -b });
+            const b = Math.round((balances[m] || 0) * 100) / 100;
+            if (b < -0.01) debtors.push({ m, amt: -b });
+            else if (b > 0.01) creditors.push({ m, amt: b });
         });
-        creditors.sort((a, b) => b.amount - a.amount);
-        debtors.sort((a, b) => b.amount - a.amount);
-
-        const txnHdr = ['由', '俾', '金額 (HKD)', '已結算'];
-        const txnData = [txnHdr];
+        const transfers = [];
         let i = 0, j = 0;
-        const dCopy = debtors.map(d => ({ ...d }));
-        const cCopy = creditors.map(c => ({ ...c }));
-        while (i < dCopy.length && j < cCopy.length) {
-            const d = dCopy[i], c = cCopy[j];
-            const amt = Math.min(d.amount, c.amount);
-            const settledKey = `${d.name}|${c.name}`;
-            const isSettled = settledTransactions[settledKey] ? '是' : '';
-            txnData.push([d.name, c.name, amt.toFixed(2), isSettled]);
-            d.amount -= amt;
-            c.amount -= amt;
-            if (d.amount < 0.01) i++;
-            if (c.amount < 0.01) j++;
-        }
-        if (txnData.length === 1) {
-            txnData.push(['', '', '✅ 無數找', '']);
-        }
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(txnData), "還款方案");
-
-        // ===== Sheet 4: 類別分析 =====
-        const catTotal = {};
-        sortedExpenses.forEach(e => {
-            const hkdVal = getExpenseHkd(e, exchangeRate);
-            catTotal[e.category] = (catTotal[e.category] || 0) + hkdVal;
-        });
-        const catSum = Object.values(catTotal).reduce((a, b) => a + b, 0);
-        const catHdr = ['類別', '金額 (HKD)', '百分比'];
-        const catData = [catHdr];
-        Object.entries(catTotal).sort((a, b) => b[1] - a[1]).forEach(([cat, amt]) => {
-            const pct = catSum > 0 ? (amt / catSum * 100).toFixed(1) + '%' : '0%';
-            catData.push([cat, amt.toFixed(2), pct]);
-        });
-        catData.push(['', '', '']);
-        catData.push(['總計', catSum.toFixed(2), '100%']);
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(catData), "類別分析");
-
-        // ===== Sheet 5: 當地每日消費 =====
-        const localExpenses = sortedExpenses.filter(e => e.stage !== '事前預訂');
-        if (localExpenses.length) {
-            const localByDate = {};
-            localExpenses.forEach(e => {
-                if (!localByDate[e.date]) localByDate[e.date] = [];
-                localByDate[e.date].push(e);
-            });
-            const dailyHdr = ['日期', '描述', '類別', '付款人', '金額', '幣種', '付款方式', '參與者'];
-            const dailyData = [dailyHdr];
-            Object.keys(localByDate).sort().forEach(date => {
-                const dayExpenses = localByDate[date];
-                let dayTotalOrig = 0;
-                dayExpenses.forEach(e => {
-                    dayTotalOrig += e.amount;
-                    dailyData.push([
-                        e.date, e.desc, e.category, e.payer, e.amount, e.currency,
-                        e.paymentMethod || '現金',
-                        (e.sharedWith || []).join(', ')
-                    ]);
-                });
-                // 每日小計行
-                dailyData.push([
-                    `${date} 小計`, '', '', '', dayTotalOrig, currency, '', ''
-                ]);
-                dailyData.push(['', '', '', '', '', '', '', '']); // 空行分隔
-            });
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dailyData), "當地每日");
+        while (i < debtors.length && j < creditors.length) {
+            const pay = Math.min(debtors[i].amt, creditors[j].amt);
+            transfers.push({ key: `${debtors[i].m}->${creditors[j].m}`, from: debtors[i].m, to: creditors[j].m, amt: pay });
+            debtors[i].amt -= pay;
+            creditors[j].amt -= pay;
+            if (debtors[i].amt < 0.01) i++;
+            if (creditors[j].amt < 0.01) j++;
         }
 
-        XLSX.writeFile(wb, `旅行分賬_${currentTripId}_${today}.xlsx`);
+        const titleMap = { local: '📍 當地總結', pre: '💻 事前總結', total: '🌍 全部總結' };
+        const catHtml = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
+            const pct = totalHkd ? (v / totalHkd * 100) : 0;
+            return `<div class="category-stat"><span>${escapeHtml(k)}</span><div class="progress-bar"><div class="progress-fill" style="width:${pct.toFixed(1)}%"></div></div><span>$${v.toFixed(1)}</span></div>`;
+        }).join('');
+
+        const balHtml = members.map(m => {
+            const b = balances[m] || 0;
+            const cls = b >= 0 ? 'balance-positive' : 'balance-negative';
+            return `<tr><td>${escapeHtml(m)}</td><td>$${(paid[m] || 0).toFixed(2)}</td><td class="${cls}">${b >= 0 ? '+' : ''}$${b.toFixed(2)}</td></tr>`;
+        }).join('');
+
+        const txHtml = transfers.length ? transfers.map(t => {
+            const done = !!settledTransactions[t.key];
+            return `<tr class="${done ? 'settled-row' : ''}">
+                <td>${escapeHtml(t.from)} → ${escapeHtml(t.to)}</td>
+                <td>$${t.amt.toFixed(2)}</td>
+                <td><button class="settle-btn" onclick="toggleSettle('${escapeHtml(t.key)}')">${done ? '已結' : '標記已結'}</button></td>
+            </tr>`;
+        }).join('') : '<tr><td colspan="3">已經平衡，唔使轉賬 🎉</td></tr>';
+
+        document.getElementById('resultArea').innerHTML = `
+            <div class="summary-box">
+                <button class="close-report-btn" onclick="document.getElementById('resultArea').innerHTML=''">✕ 關閉</button>
+                <div style="font-size:18px;font-weight:700;">${titleMap[type]}</div>
+                <div class="summary-row"><span>總支出 (約 HKD)</span><strong>$${totalHkd.toFixed(2)}</strong></div>
+                <div class="summary-row"><span>人均 (約 HKD)</span><strong>$${(totalHkd / (members.length || 1)).toFixed(2)}</strong></div>
+                ${catHtml}
+            </div>
+            <h3>👥 個人收支</h3>
+            <div class="table-wrapper"><table><thead><tr><th>團友</th><th>已代付</th><th>淨額</th></tr></thead><tbody>${balHtml}</tbody></table></div>
+            <h3>💸 建議轉賬</h3>
+            <div class="table-wrapper"><table><thead><tr><th>路線</th><th>金額</th><th>狀態</th></tr></thead><tbody>${txHtml}</tbody></table></div>`;
     }
 
-    // =============================================
-    // 備份 / 匯入
-    // =============================================
+    async function toggleSettle(key) {
+        settledTransactions[key] = !settledTransactions[key];
+        const data = buildCurrentTripPayload();
+        saveLocalTrip(currentTripId, data);
+        renderReport(pendingReportType, lastExchangeRate || 1);
+        await pushTripToCloud(currentTripId, data);
+    }
+
+    function exportToExcel() {
+        if (!window.XLSX) return alert('Excel 庫未載入');
+        const rows = expenses.map(e => ({
+            階段: e.stage,
+            日期: e.date,
+            類別: e.category,
+            描述: e.desc,
+            付款人: e.payer,
+            金額: e.amount,
+            貨幣類型: e.currencyType,
+            實際HKD: e.actualHkd || '',
+            付款方式: e.paymentMethod,
+            分賬: JSON.stringify(e.splits || {})
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Expenses');
+        XLSX.writeFile(wb, `${currentTripId}_expenses.xlsx`);
+    }
+
     function exportBackup() {
-        const data = {
-            tripId: currentTripId, members, expenses,
-            currency: getSelectedCurrency(), customCategories
-        };
+        const data = buildCurrentTripPayload();
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `旅行分賬備份_${currentTripId}_${today}.json`;
+        a.download = `${currentTripId}_backup.json`;
         a.click();
-        URL.revokeObjectURL(a.href);
     }
 
-    async function importBackup(event) {
-        const file = event.target.files[0];
+    async function importBackup(ev) {
+        const file = ev.target.files?.[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                if (data.members) members = data.members;
-                if (data.currency) setSettingCurrency(data.currency);
-                if (data.customCategories) customCategories = data.customCategories;
-                await saveSettings();
-                if (data.expenses) {
-                    for (const exp of data.expenses) {
-                        await saveExpenseToFirestore({ ...exp, id: exp.id || Date.now() + '-' + Math.random().toString(36) });
-                    }
-                }
-                cancelEdit();
-                renderUI();
-                alert('✅ 備份匯入成功！');
-            } catch (err) {
-                console.error(err);
-                alert('❌ 檔案格式錯誤');
-            }
-        };
-        reader.readAsText(file);
-        event.target.value = '';
+        try {
+            const data = JSON.parse(await file.text());
+            members = data.members || members;
+            expenses = data.expenses || [];
+            customCategories = data.customCategories || [];
+            settledTransactions = data.settledTransactions || {};
+            const payload = buildCurrentTripPayload(data);
+            saveLocalTrip(currentTripId, payload);
+            updateHomeCacheFromTripData(currentTripId, payload);
+            refreshFormControls();
+            renderExpenseList();
+            await pushTripToCloud(currentTripId, payload);
+            alert('匯入成功');
+        } catch (err) {
+            alert('JSON 格式唔啱');
+        }
+        ev.target.value = '';
     }
 
     async function resetExpenses() {
-        if (!confirm('確定重設所有消費記錄？')) return;
-        if (db) {
-            const h = window.firebaseHelpers;
-            const b = h.writeBatch(db);
-            const s = await h.getDocs(h.collection(db, 'trips', currentTripId, 'expenses'));
-            s.forEach(d => b.delete(d.ref));
-            await b.commit();
-        }
+        if (!confirm('確定清空所有消費記錄？（保留團友同設定）')) return;
         expenses = [];
+        settledTransactions = {};
+        const data = buildCurrentTripPayload();
+        saveLocalTrip(currentTripId, data);
+        updateHomeCacheFromTripData(currentTripId, data);
+        populateFilters();
         renderExpenseList();
-        closeReport();
+        await pushTripToCloud(currentTripId, data);
     }
 
     async function clearAllData() {
-        if (!confirm('⚠️ 確定清空所有資料？此操作不可撤銷！')) return;
-        await resetExpenses();
+        if (!confirm('確定刪除呢個旅程所有本地同雲端資料？')) return;
+        expenses = [];
+        settledTransactions = {};
+        customCategories = [];
+        localStorage.removeItem(localTripKey(currentTripId));
+        delete homeDataCache[currentTripId];
+        saveHomeCache();
+        saveTripList(getTripList().filter(t => t !== currentTripId));
+        if (window.db && window.firebaseHelpers) {
+            try { await window.firebaseHelpers.deleteDoc(window.firebaseHelpers.doc(window.db, 'trips', currentTripId)); } catch (e) {}
+        }
+        goHome();
     }
 
-    // =============================================
-    // 工具函數
-    // =============================================
-    function escapeHtml(str) {
-        if (str === null || str === undefined) return '';
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
+    async function pushTripToCloud(tripId, data) {
+        if (!window.db || !window.firebaseHelpers) return;
+        try {
+            const { doc, setDoc } = window.firebaseHelpers;
+            await setDoc(doc(window.db, 'trips', tripId), data, { merge: true });
+        } catch (e) { console.warn('Cloud push failed:', e); }
     }
 
-    // =============================================
-    // 初始化
-    // =============================================
-    document.getElementById('expenseDate').value = today;
-    setExpenseStage('當地消費');
-    renderUI();
-    toggleOtherPaymentInput();
+    function initSync() {
+        const localData = loadLocalTrip(currentTripId);
+        if (localData) applyTripData(localData);
+        else refreshFormControls();
+
+        const badge = document.getElementById('syncStatus');
+        if (!window.db || !window.firebaseHelpers) {
+            badge.textContent = '離線模式';
+            badge.classList.add('offline');
+            return;
+        }
+        if (unsubscribeTrip) unsubscribeTrip();
+        const { doc, onSnapshot } = window.firebaseHelpers;
+        unsubscribeTrip = onSnapshot(doc(window.db, 'trips', currentTripId), (snap) => {
+            badge.textContent = '已同步';
+            badge.classList.remove('offline');
+            if (snap.exists()) {
+                const data = snap.data();
+                saveLocalTrip(currentTripId, data);
+                applyTripData(data);
+            }
+        }, () => {
+            badge.textContent = '離線模式';
+            badge.classList.add('offline');
+        });
+    }
+
+    function applyTripData(data) {
+        members = data.members?.length ? data.members : ['A', 'B', 'C', 'D'];
+        expenses = Array.isArray(data.expenses) ? data.expenses : [];
+        customCategories = Array.isArray(data.customCategories) ? data.customCategories : [];
+        settledTransactions = data.settledTransactions || {};
+        selectedEqualMembers = [...members];
+        updateHomeCacheFromTripData(currentTripId, data);
+        refreshFormControls();
+        renderExpenseList();
+    }
+
+    // 啟動
+    document.getElementById('expenseDate').value = todayStr();
+    const lastPage = localStorage.getItem('lastPage') || 'home';
+    if (lastPage === 'calculator' && (loadLocalTrip(currentTripId) || homeDataCache[currentTripId])) {
+        showCalculator();
+    } else {
+        showHome();
+    }
+
+    if (window.firebaseReady) {
+        initSync();
+    } else {
+        window.addEventListener('firebase-ready', initSync, { once: true });
+        setTimeout(() => { if (!window.firebaseReady) initSync(); }, 1500);
+    }
 </script>
 </body>
 </html>
